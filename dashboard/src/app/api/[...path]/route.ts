@@ -41,7 +41,9 @@ async function proxy(req:NextRequest,{params}:{params:Promise<{path:string[]}>})
   const response=await fetch(target.startsWith('http')?target:backend()+target,{method:req.method,headers:{...credentials(review),'Content-Type':'application/json'},body,cache:'no-store',signal:AbortSignal.timeout(180000)});
   const headers={'Content-Type':response.headers.get('content-type')||'application/json','Cache-Control':'no-store',...(response.headers.has('retry-after')?{'Retry-After':response.headers.get('retry-after')!}:{})};
   if(path.startsWith('pdf/')||path.startsWith('page/'))return new NextResponse(response.body,{status:response.status,headers});
-  const result=await response.json();
+  const raw=await response.text();
+  let result:Record<string,unknown>;
+  try{result=JSON.parse(raw) as Record<string,unknown>;}catch(parseErr){console.error('[bff] non-JSON',req.method,path,response.status,raw.slice(0,300));throw parseErr;}
   if(parts[0]==='review'&&req.method==='GET'){delete result.review_webhook_url;result.pdf_url=result.pdf_url?'/api/pdf/'+parts[1]:null}
   return NextResponse.json(result,{status:response.status,headers});
  }catch(error){

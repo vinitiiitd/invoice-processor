@@ -195,7 +195,8 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
         for key in sorted(set(keys)):
             await advisory_lock(session,key)
     duplicate = await check_duplicates(session,vendor_id,fields.invoice_number,fields.total,
-                                       fields.invoice_date,row.file_hash,invoice.id if invoice else None)
+                                       fields.invoice_date,row.file_hash,invoice.id if invoice else None,
+                                       line_items=fields.line_items)
     near_duplicate_reasons = []
     if duplicate.existing and not duplicate.is_near:
         if review:

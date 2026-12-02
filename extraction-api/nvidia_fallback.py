@@ -59,14 +59,22 @@ def page_images(pdf_data):
         return images
 
 
+def clean_money_str(val):
+    if isinstance(val, str):
+        cleaned = re.sub(r'[$€£₹,\s]', '', val)
+        return cleaned if cleaned else None
+    return val
+
+
 def parse_completion(response):
     if not isinstance(response, dict):
         raise ValueError('NVIDIA_INVALID_RESPONSE')
     choices = response.get('choices', [])
     if (not isinstance(choices, list) or len(choices) != 1
             or not isinstance(choices[0], dict) or choices[0].get('finish_reason') != 'stop'):
-        log.warning('NVIDIA incomplete response finish_reason=%r', choices[0].get('finish_reason') if choices and isinstance(choices[0], dict) else None)
-        raise ValueError('NVIDIA_INCOMPLETE_RESPONSE')
+        reason = choices[0].get('finish_reason') if choices and isinstance(choices[0], dict) else None
+        log.warning('NVIDIA incomplete response finish_reason=%r', reason)
+        raise ValueError(f'NVIDIA_INCOMPLETE_RESPONSE:{reason}')
     message = choices[0].get('message')
     if not isinstance(message, dict):
         raise ValueError('NVIDIA_INVALID_RESPONSE')
@@ -86,19 +94,36 @@ def parse_completion(response):
         log.warning('NVIDIA JSON decode error at pos=%d len=%d', error.pos, len(content))
         raise
     if isinstance(parsed, dict):
+        from extract_pdf import parse_date_candidate
         for key in ('vendor_name', 'customer_name', 'invoice_number', 'invoice_date', 'currency',
                     'subtotal', 'tax', 'discount', 'shipping', 'total'):
             if parsed.get(key) == '':
                 parsed[key] = None
+        for key in ('subtotal', 'tax', 'discount', 'shipping', 'total'):
+            if key in parsed:
+                parsed[key] = clean_money_str(parsed[key])
+        if isinstance(parsed.get('currency'), str):
+            sym_map = {'$': 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR'}
+            cur = parsed['currency'].strip()
+            parsed['currency'] = sym_map.get(cur, cur.upper()[:3] if len(cur) == 3 else cur)
+        if isinstance(parsed.get('invoice_date'), str):
+            d = parse_date_candidate(parsed['invoice_date'], allow_non_iso=True)
+            parsed['invoice_date'] = d.isoformat() if d else None
         for key in ('line_items', 'po_references'):
             if parsed.get(key) is None:
                 parsed[key] = []
+        if isinstance(parsed.get('line_items'), list):
+            for item in parsed['line_items']:
+                if isinstance(item, dict):
+                    for mkey in ('quantity', 'unit_price', 'line_total'):
+                        if mkey in item:
+                            item[mkey] = clean_money_str(item[mkey])
     try:
         return InvoiceFields.model_validate(parsed)
     except ValidationError as error:
-        log.warning('NVIDIA schema validation failed issues=%s',
-                    [(e.get('loc'), e.get('type')) for e in error.errors()])
-        raise
+        locs = ['.'.join(map(str, e.get('loc', ()))) for e in error.errors()]
+        log.warning('NVIDIA schema validation failed issues=%s', locs)
+        raise ValueError('NVIDIA_SCHEMA:' + ','.join(locs[:5])) from error
 
 
 def verify_critical_labels(fields, raw_text):
@@ -195,9 +220,12 @@ async def improve_with_nvidia(result, raw_text, vendors, pos, settings, pdf_data
         output.fallback_status = 'timeout'
         output.extraction_method = 'llm_fallback_timeout'
         output.warnings.append('LLM_TIMEOUT')
-    except (httpx2.HTTPError, ValidationError, ValueError, TypeError, KeyError, RuntimeError):
+    except (httpx2.HTTPError, ValidationError, ValueError, TypeError, KeyError, RuntimeError) as err:
         output.fallback_status = 'error'
         output.warnings.append('LLM_FALLBACK_FAILED')
+        detail = str(err)[:120]
+        if detail:
+            output.warnings.append(detail)
     return output
 
 
@@ -241,9 +269,9 @@ async def request_fields(client, payload, headers, timeout, calls):
             call.error_code = 'PROVIDER_CONNECTION_FAILED'
             if attempt:
                 raise
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as err:
             call.error_code = 'INVALID_MODEL_OUTPUT'
             if attempt:
-                raise
+                raise ValueError(str(err)) from err
         finally:
             call.latency_ms = int((time.monotonic() - started) * 1000)

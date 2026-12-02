@@ -43,7 +43,24 @@ def detect_tax_mode(text):
     return None
 
 
-def parse_date_candidate(row, *, allow_non_iso=False):
+def detect_slash_date_order(text: str) -> str | None:
+    """Infer DD/MM vs MM/DD when another slash date in the document has a day > 12."""
+    saw_dmy = False
+    saw_mdy = False
+    for token in re.findall(r'\b(\d{1,2}/\d{1,2}/\d{4})\b', text):
+        first, second, _ = (int(part) for part in token.split('/'))
+        if first > 12 >= second:
+            saw_dmy = True
+        elif second > 12 >= first:
+            saw_mdy = True
+    if saw_dmy and not saw_mdy:
+        return 'dmy'
+    if saw_mdy and not saw_dmy:
+        return 'mdy'
+    return None
+
+
+def parse_date_candidate(row, *, allow_non_iso=False, slash_order=None):
     for match in re.findall(r'\b\d{4}-\d{2}-\d{2}\b', row):
         try:
             return date.fromisoformat(match)
@@ -63,12 +80,12 @@ def parse_date_candidate(row, *, allow_non_iso=False):
                     continue
     for token in re.findall(r'\b(\d{1,2}/\d{1,2}/\d{4})\b', row):
         first, second, year = (int(part) for part in token.split('/'))
-        if first > 12 >= second:
+        if first > 12 >= second or (slash_order == 'dmy' and first <= 12 and second <= 12):
             try:
                 return date(year, second, first)
             except ValueError:
                 pass
-        elif second > 12 >= first:
+        elif second > 12 >= first or (slash_order == 'mdy' and first <= 12 and second <= 12):
             try:
                 return date(year, first, second)
             except ValueError:
@@ -130,7 +147,7 @@ def parse_text(text):
             if match:
                 fields['invoice_number'] = match[1]
         if 'due_date' not in fields and re.search(r'\bDue\s+date\b', row, re.I):
-            parsed_due = parse_date_candidate(row, allow_non_iso=True)
+            parsed_due = parse_date_candidate(row, allow_non_iso=True, slash_order=detect_slash_date_order(text))
             if parsed_due:
                 fields['due_date'] = parsed_due
         if 'invoice_date' not in fields and not re.search(r'\b(?:Order|Due|Delivery|Ship(?:ping)?)\s+date\b', row, re.I):
@@ -139,7 +156,8 @@ def parse_text(text):
                 row, re.I,
             ))
             prev_header = bool(index and re.search(r'Invoice\s+(?:number|no\.?|#).*Invoice\s+date',rows[index-1],re.I))
-            parsed_date = parse_date_candidate(row, allow_non_iso=(header_context or prev_header))
+            parsed_date = parse_date_candidate(row, allow_non_iso=(header_context or prev_header),
+                                               slash_order=detect_slash_date_order(text))
             if parsed_date:
                 fields['invoice_date'] = parsed_date
         match = re.search(r'Currency\s*:\s*([A-Z]{3})\b',row,re.I)

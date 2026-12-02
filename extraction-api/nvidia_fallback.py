@@ -196,6 +196,10 @@ async def improve_with_nvidia(result, raw_text, vendors, pos, settings, pdf_data
 
         if fields.tax_mode is None and result.fields.tax_mode == 'embedded':
             fields.tax_mode = 'embedded'
+        if fields.invoice_date is None and result.fields.invoice_date is not None:
+            fields.invoice_date = result.fields.invoice_date
+        if fields.due_date is None and result.fields.due_date is not None:
+            fields.due_date = result.fields.due_date
         inconsistent_totals = arithmetic_inputs_complete(fields) and not arithmetic_consistent(fields)
         verification_warnings = verify_critical_labels(fields, raw_text)
         signals, score = score_fields(fields, vendors, pos, result.confidence_signals.ocr_mean_confidence)

@@ -12,7 +12,7 @@ REQUIRED = ('vendor_name', 'invoice_number', 'invoice_date', 'currency',
 
 
 def normalize_name(name):
-    return re.sub(r'[^a-z0-9]', '', name.lower())
+    return re.sub(r'[^a-z0-9]', '', name.lower().replace('&', ' and '))
 
 
 def vendor_candidates(vendor: dict) -> list[str]:

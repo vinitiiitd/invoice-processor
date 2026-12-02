@@ -17,7 +17,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.lock ./
-RUN --mount=from=dependencies,source=/wheels,target=/wheels pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.lock
+COPY --from=dependencies /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.lock && rm -rf /wheels
 
 COPY models.py config.py confidence.py validate.py extract_pdf.py main.py llm_fallback.py source_evidence.py ./
 COPY database.py duplicate_detect.py match_decide.py decision_service.py ./

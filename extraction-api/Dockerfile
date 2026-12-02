@@ -20,7 +20,7 @@ COPY requirements.lock ./
 COPY --from=dependencies /wheels /wheels
 RUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.lock && rm -rf /wheels
 
-COPY models.py config.py confidence.py validate.py extract_pdf.py main.py llm_fallback.py source_evidence.py ./
+COPY models.py config.py confidence.py validate.py extract_pdf.py main.py llm_fallback.py source_evidence.py serve.py ./
 COPY database.py duplicate_detect.py match_decide.py decision_service.py ./
 COPY workflow_api.py dashboard_api.py ./
 COPY runtime_secrets.py accuracy.py ./
@@ -32,4 +32,4 @@ USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"
-CMD ["uvicorn", "main:app", "--host", "::", "--port", "8000"]
+CMD ["python", "serve.py"]

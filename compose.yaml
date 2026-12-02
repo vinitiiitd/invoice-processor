@@ -1,0 +1,105 @@
+name: invoice-processor
+services:
+  postgres:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_USER: invoice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python3 deployment/generate_env.py}
+      POSTGRES_DB: invoice_processor
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/00-n8n.sql:/docker-entrypoint-initdb.d/00-n8n.sql:ro
+      - ./DATABASE_SCHEMA.sql:/docker-entrypoint-initdb.d/01-invoice.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U invoice -d invoice_processor"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  fastapi:
+    build: ./extraction-api
+    init: true
+    environment:
+      DATABASE_URL: postgresql+psycopg://invoice:${POSTGRES_PASSWORD}@postgres:5432/invoice_processor
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN:?Run python3 deployment/generate_env.py}
+      UPLOAD_DIR: /app/uploads
+      PUBLIC_API_URL: http://localhost:8000
+      PUBLIC_REVIEW_WEBHOOK_URL: http://localhost:5678/webhook/invoice-review
+      REVIEW_USERNAME: reviewer
+      REVIEW_PASSWORD: ${REVIEW_PASSWORD:?Run python3 deployment/generate_env.py}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_MODEL: ${NVIDIA_MODEL:-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
+      NVIDIA_TIMEOUT_SECONDS: ${NVIDIA_TIMEOUT_SECONDS:-55}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["uploads:/app/uploads"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.7
+    init: true
+    entrypoint: ["/bin/sh", "/bootstrap/n8n-entrypoint.sh"]
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: invoice_processor
+      DB_POSTGRESDB_USER: invoice
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_POSTGRESDB_SCHEMA: n8n
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Run python3 deployment/generate_env.py}
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_WEBHOOK_URL: http://localhost:5678/
+      N8N_SECURE_COOKIE: "false"
+      N8N_PAYLOAD_SIZE_MAX: "70"
+      N8N_IMPORT_WORKFLOWS: ${N8N_IMPORT_WORKFLOWS:-once}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      GENERIC_TIMEZONE: Asia/Kolkata
+    ports: ["127.0.0.1:5678:5678"]
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+      - ./deployment:/bootstrap:ro
+    depends_on:
+      fastapi: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 15
+  dashboard:
+    build: ./dashboard
+    init: true
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      WORKFLOW_API_URL: http://fastapi:8000
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook
+      WORKFLOW_API_TOKEN: ${WORKFLOW_API_TOKEN}
+      REVIEW_USERNAME: reviewer
+      REVIEW_PASSWORD: ${REVIEW_PASSWORD}
+    depends_on:
+      fastapi: {condition: service_healthy}
+      n8n: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+volumes:
+  postgres_data:
+  n8n_data:
+  uploads:

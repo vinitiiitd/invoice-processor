@@ -1,0 +1,309 @@
+{
+  "inv_perfect_01.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-001",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "API Gateway License",
+        "quantity": 10,
+        "unit_price": "299.00",
+        "line_total": "2990.00"
+      }
+    ],
+    "subtotal": "2990.00",
+    "tax": "239.20",
+    "total": "3229.20",
+    "po_references": [
+      "PO-2026-001"
+    ]
+  },
+  "inv_slight_diff_02.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-002",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Platform Support",
+        "quantity": 10,
+        "unit_price": "100.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "15.00",
+    "total": "1015.00",
+    "po_references": [
+      "PO-2026-002"
+    ]
+  },
+  "inv_large_diff_03.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-003",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Platform Support",
+        "quantity": 10,
+        "unit_price": "100.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "60.00",
+    "total": "1060.00",
+    "po_references": [
+      "PO-2026-003"
+    ]
+  },
+  "inv_duplicate_04a.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-001",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "API Gateway License",
+        "quantity": 10,
+        "unit_price": "299.00",
+        "line_total": "2990.00"
+      }
+    ],
+    "subtotal": "2990.00",
+    "tax": "239.20",
+    "total": "3229.20",
+    "po_references": [
+      "PO-2026-001"
+    ]
+  },
+  "inv_duplicate_04b.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "inv_2026/001",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "API Gateway License",
+        "quantity": 10,
+        "unit_price": "299.00",
+        "line_total": "2990.00"
+      }
+    ],
+    "subtotal": "2990.00",
+    "tax": "239.20",
+    "total": "3229.20",
+    "po_references": [
+      "PO-2026-001"
+    ]
+  },
+  "inv_conflict_amt_05.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-001",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "API Gateway License",
+        "quantity": 10,
+        "unit_price": "299.00",
+        "line_total": "2990.00"
+      }
+    ],
+    "subtotal": "2990.00",
+    "tax": "240.20",
+    "total": "3230.20",
+    "po_references": [
+      "PO-2026-001"
+    ]
+  },
+  "inv_conflict_date_06.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-001",
+    "invoice_date": "2026-01-16",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "API Gateway License",
+        "quantity": 10,
+        "unit_price": "299.00",
+        "line_total": "2990.00"
+      }
+    ],
+    "subtotal": "2990.00",
+    "tax": "239.20",
+    "total": "3229.20",
+    "po_references": [
+      "PO-2026-001"
+    ]
+  },
+  "inv_scanned_clean_07.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-007",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Platform Support",
+        "quantity": 10,
+        "unit_price": "100.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "0.00",
+    "total": "1000.00",
+    "po_references": [
+      "PO-2026-004"
+    ]
+  },
+  "inv_scanned_noisy_08.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-008",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Platform Support",
+        "quantity": 10,
+        "unit_price": "100.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "0.00",
+    "total": "1000.00",
+    "po_references": [
+      "PO-2026-005"
+    ]
+  },
+  "inv_missing_po_09.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-009",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Managed Backup Annual Plan",
+        "quantity": 5,
+        "unit_price": "200.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "0.00",
+    "total": "1000.00",
+    "po_references": []
+  },
+  "inv_unknown_vendor_10.pdf": {
+    "vendor_name": "Unlisted Supply Company",
+    "invoice_number": "INV-2026-010",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Platform Support",
+        "quantity": 10,
+        "unit_price": "100.00",
+        "line_total": "1000.00"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "0.00",
+    "total": "1000.00",
+    "po_references": [
+      "PO-2026-007"
+    ]
+  },
+  "inv_split_po_11a.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-011A",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Compute Credits",
+        "quantity": 33,
+        "unit_price": "100.00",
+        "line_total": "3300.00"
+      }
+    ],
+    "subtotal": "3300.00",
+    "tax": "0.00",
+    "total": "3300.00",
+    "po_references": [
+      "PO-2026-008"
+    ]
+  },
+  "inv_split_po_11b.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-011B",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Compute Credits",
+        "quantity": 33,
+        "unit_price": "100.00",
+        "line_total": "3300.00"
+      }
+    ],
+    "subtotal": "3300.00",
+    "tax": "0.00",
+    "total": "3300.00",
+    "po_references": [
+      "PO-2026-008"
+    ]
+  },
+  "inv_split_po_11c.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-011C",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Compute Credits",
+        "quantity": 37,
+        "unit_price": "100.00",
+        "line_total": "3700.00"
+      }
+    ],
+    "subtotal": "3700.00",
+    "tax": "0.00",
+    "total": "3700.00",
+    "po_references": [
+      "PO-2026-008"
+    ]
+  },
+  "inv_multi_po_12.pdf": {
+    "vendor_name": "Acme Corporation",
+    "invoice_number": "INV-2026-012",
+    "invoice_date": "2026-01-15",
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Analytics Seats",
+        "quantity": 4,
+        "unit_price": "100.00",
+        "line_total": "400.00",
+        "po_number": "PO-2026-009"
+      },
+      {
+        "description": "Security Seats",
+        "quantity": 6,
+        "unit_price": "100.00",
+        "line_total": "600.00",
+        "po_number": "PO-2026-010"
+      }
+    ],
+    "subtotal": "1000.00",
+    "tax": "0.00",
+    "total": "1000.00",
+    "po_references": [
+      "PO-2026-009",
+      "PO-2026-010"
+    ]
+  }
+}

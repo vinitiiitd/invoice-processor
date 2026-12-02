@@ -1,0 +1,11 @@
+node_modules
+.next
+.env*
+*.tsbuildinfo
+__pycache__
+.pytest_cache
+test_dashboard.py
+test-results
+
+scripts/test-dashboard.cjs
+

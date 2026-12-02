@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invoice review</title><link rel="stylesheet" href="/review-assets/review.css"></head>
+<body><header class="topbar"><a href="/review" class="brand"><span class="brand-mark">i</span> Invoice processor</a><span class="environment">ACCOUNTS PAYABLE / REVIEW</span></header>
+<main><div class="heading"><div><p class="eyebrow">HUMAN REVIEW</p><h1 id="title">Review queue</h1><p id="subtitle">Resolve exceptions with the original document beside you.</p></div><a href="/review" class="quiet-link">All reviews &rarr;</a></div>
+<div id="message" role="status" aria-live="polite" hidden></div>
+<section id="queue"><div class="section-heading"><h2>Awaiting a decision</h2><span id="queue-count"></span></div><div id="queue-list" class="queue-list"><p>Loading reviews…</p></div></section>
+<section id="workspace" hidden><div class="workspace">
+<section class="document-panel"><div class="document-toolbar"><div><strong>Source document</strong><span class="hint">Select a field to highlight its evidence</span></div><div class="document-controls"><label>Page <select id="page" aria-label="Document page"></select></label><a id="original" target="_blank" rel="noopener">Open PDF ↗</a></div></div>
+<div class="document-canvas"><div id="page-frame"><img id="page-image" alt="Original invoice page"><div id="highlights" aria-hidden="true"></div></div><p id="no-preview" hidden>Original PDF unavailable for this request.</p></div></section>
+<section class="editor-panel"><div class="editor-heading"><div><span id="decision-status" class="status">NEEDS REVIEW</span><h2>Extracted details</h2></div><span id="revision"></span></div>
+<div id="reasoning" class="reasoning"></div><form id="review-form"><div id="fields" class="field-grid"></div>
+<div class="section-heading"><h3>Line items</h3><button type="button" id="add-line" class="text-button">+ Add line</button></div><div id="lines"></div>
+<label class="field full">Review comment<textarea id="comment" rows="3" maxlength="2000" placeholder="Explain the correction, rejection, or clarification needed."></textarea></label>
+<p class="policy-note">Approval runs validation, duplicate, PO, and receipt checks again. Policy exceptions remain in review.</p>
+<div class="actions"><button type="submit" id="approve" class="primary">Approve after checks</button><button type="button" id="clarify" class="secondary">Request clarification</button><button type="button" id="reject" class="danger">Reject</button></div>
+</form></section></div></section>
+<footer>Every correction and decision is recorded. Monetary values retain decimal precision.</footer></main>
+<script src="/review-assets/review.js" defer></script></body></html>

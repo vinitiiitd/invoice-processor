@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.env*
+!.env.example
+*.tsbuildinfo
+public/pdf.worker.min.mjs
+__pycache__/
+.pytest_cache/
+test-results/

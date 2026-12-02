@@ -1,0 +1,21 @@
+{
+  "duration_seconds": 270.5,
+  "bytes": 4988915,
+  "sha256": "32cfee7d992278a7fb21bc722c0a04a9c9e8c8e4ecdc33e17680d2f9bc719eb1",
+  "video": "H.264 1440x1000, 2 fps",
+  "audio": "AAC, 48 kHz mono; synthesized Daniel narration",
+  "chapters": 6,
+  "full_decode_passed": true,
+  "audio_mean_db": -20.2,
+  "audio_peak_db": -0.5,
+  "visual_inspection_seconds": [
+    65,
+    130,
+    175,
+    179,
+    195,
+    225
+  ],
+  "public_video_url": null,
+  "readability_edit": "Actual source-PDF frame at 179s held during 180\u2013190s; original audio and chapter timing retained."
+}

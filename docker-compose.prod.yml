@@ -1,0 +1,161 @@
+# Standalone hardened deployment. Existing invoice-processor volumes are retained.
+name: invoice-processor
+x-hardening: &hardening
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+  stop_grace_period: 30s
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:17.12-bookworm
+    user: "999:999"
+    cpus: 2.0
+    mem_limit: 384m
+    pids_limit: 150
+    environment:
+      POSTGRES_USER: invoice
+      POSTGRES_DB: invoice_processor
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/00-n8n.sql:/docker-entrypoint-initdb.d/00-n8n.sql:ro
+      - ./DATABASE_SCHEMA.sql:/docker-entrypoint-initdb.d/01-invoice.sql:ro
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /var/run/postgresql:size=16m,uid=999,gid=999,mode=3775
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U invoice -d invoice_processor"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  fastapi:
+    <<: *hardening
+    build: ./extraction-api
+    user: "10001:10001"
+    cpus: 1.5
+    mem_limit: 640m
+    pids_limit: 200
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: invoice_processor
+      DATABASE_USER: invoice
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      WORKFLOW_API_TOKEN_FILE: /run/secrets/workflow_api_token
+      REVIEW_PASSWORD_FILE: /run/secrets/review_password
+      ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      NVIDIA_API_KEY_FILE: /run/secrets/nvidia_api_key
+      NVIDIA_MODEL: ${NVIDIA_MODEL:-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
+      NVIDIA_TIMEOUT_SECONDS: ${NVIDIA_TIMEOUT_SECONDS:-55}
+      INTERNAL_API_AUTH: required
+      UPLOAD_DIR: /app/uploads
+      PUBLIC_API_URL: http://localhost:8000
+      PUBLIC_REVIEW_WEBHOOK_URL: http://localhost:5678/webhook/invoice-review
+      REVIEW_USERNAME: reviewer
+      OMP_THREAD_LIMIT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: [uvicorn, main:app, --host, 0.0.0.0, --port, "8000", --limit-concurrency, "16", --timeout-keep-alive, "5"]
+    secrets: [postgres_password, workflow_api_token, review_password, anthropic_api_key, nvidia_api_key]
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [uploads:/app/uploads]
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready',timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  n8n:
+    <<: *hardening
+    image: docker.n8n.io/n8nio/n8n:2.49.7
+    user: "1000:1000"
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 150
+    entrypoint: [/bin/sh, /bootstrap/n8n-entrypoint.sh]
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: invoice_processor
+      DB_POSTGRESDB_USER: invoice
+      DB_POSTGRESDB_PASSWORD_FILE: /run/secrets/postgres_password
+      DB_POSTGRESDB_SCHEMA: n8n
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      WORKFLOW_API_TOKEN_FILE: /run/secrets/workflow_api_token
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_WEBHOOK_URL: http://localhost:5678/
+      N8N_UNVERIFIED_PACKAGES_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      N8N_PAYLOAD_SIZE_MAX: "30"
+      N8N_IMPORT_WORKFLOWS: ${N8N_IMPORT_WORKFLOWS:-once}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      XDG_CACHE_HOME: /tmp/cache
+      GENERIC_TIMEZONE: Asia/Kolkata
+    secrets: [postgres_password, n8n_encryption_key, workflow_api_token]
+    ports: ["127.0.0.1:5678:5678"]
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+      - ./deployment:/bootstrap:ro
+    tmpfs: ["/tmp:size=128m,mode=1777", "/home/node/.cache:size=64m,uid=1000,gid=1000,mode=0700"]
+    depends_on:
+      fastapi: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 15
+  dashboard:
+    <<: *hardening
+    build: ./dashboard
+    user: "1001:1001"
+    cpus: 0.75
+    mem_limit: 384m
+    pids_limit: 128
+    environment:
+      WORKFLOW_API_URL: http://fastapi:8000
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook
+      WORKFLOW_API_TOKEN_FILE: /run/secrets/workflow_api_token
+      REVIEW_PASSWORD_FILE: /run/secrets/review_password
+      REVIEW_USERNAME: reviewer
+      NEXT_TELEMETRY_DISABLED: "1"
+    secrets: [workflow_api_token, review_password]
+    ports: ["127.0.0.1:3000:3000"]
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    depends_on:
+      fastapi: {condition: service_healthy}
+      n8n: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+secrets:
+  postgres_password: {file: ./.secrets/postgres_password}
+  n8n_encryption_key: {file: ./.secrets/n8n_encryption_key}
+  workflow_api_token: {file: ./.secrets/workflow_api_token}
+  review_password: {file: ./.secrets/review_password}
+  anthropic_api_key: {file: ./.secrets/anthropic_api_key}
+  nvidia_api_key: {file: ./.secrets/nvidia_api_key}
+volumes:
+  postgres_data:
+  n8n_data:
+  uploads:

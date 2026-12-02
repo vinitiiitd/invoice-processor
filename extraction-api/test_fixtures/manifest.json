@@ -1,0 +1,159 @@
+[
+  {
+    "filename": "inv_perfect_01.pdf",
+    "processing_order": 1,
+    "request_id": "bdd640fb-0667-4ad1-9c80-317fa3b1799d",
+    "sha256": "30077a82f6a38e5385e240b3330d350893dfc6d70c607163e99ebd83cbea8805",
+    "type": "digital",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_slight_diff_02.pdf",
+    "processing_order": 2,
+    "request_id": "23b8c1e9-3924-46de-beb1-3b9046685257",
+    "sha256": "e707cf80360d6a15b96bb87c50ca16b31548da1dc5d271044782d311987c9c7a",
+    "type": "digital",
+    "expected_business_decision": "APPROVED_WITH_NOTES",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_large_diff_03.pdf",
+    "processing_order": 3,
+    "request_id": "bd9c66b3-ad3c-4d6d-9a3d-1fa7bc8960a9",
+    "sha256": "253b9c4b78894feae11bac1aedb386f8a0bdabfdd473203dbb3e89a3455fd97c",
+    "type": "digital",
+    "expected_business_decision": "REJECTED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_duplicate_04a.pdf",
+    "processing_order": 4,
+    "request_id": "972a8469-1641-4f82-8b9d-2434e465e150",
+    "sha256": "30077a82f6a38e5385e240b3330d350893dfc6d70c607163e99ebd83cbea8805",
+    "type": "digital",
+    "expected_business_decision": "REJECTED_DUPLICATE",
+    "expected_conflicts": [
+      "EXACT_FILE"
+    ],
+    "duplicate_of": "inv_perfect_01.pdf"
+  },
+  {
+    "filename": "inv_duplicate_04b.pdf",
+    "processing_order": 5,
+    "request_id": "17fc695a-07a0-4a6e-8822-e8f36c031199",
+    "sha256": "8376c76289cd32eac35a20660ea7cb29c374b031627a46ad28c6a846e94923b9",
+    "type": "digital",
+    "expected_business_decision": "REJECTED_DUPLICATE",
+    "expected_conflicts": [
+      "FILE_CONTENT_DIFFERS"
+    ],
+    "duplicate_of": "inv_perfect_01.pdf"
+  },
+  {
+    "filename": "inv_conflict_amt_05.pdf",
+    "processing_order": 6,
+    "request_id": "9a1de644-815e-46d1-bb8f-aa1837f8a88b",
+    "sha256": "9e627512d0dc763972799953848c6fad47a89ff8bbe096961393a5217f7c4d29",
+    "type": "digital",
+    "expected_business_decision": "REJECTED_DUPLICATE",
+    "expected_conflicts": [
+      "AMOUNT_MISMATCH",
+      "FILE_CONTENT_DIFFERS"
+    ],
+    "duplicate_of": "inv_perfect_01.pdf"
+  },
+  {
+    "filename": "inv_conflict_date_06.pdf",
+    "processing_order": 7,
+    "request_id": "b74d0fb1-32e7-4629-8fad-c1a606cb0fb3",
+    "sha256": "0351351796b4811118a5e8534ce5ca92869eb6c2cbc7a6054fd447866ead4e3a",
+    "type": "digital",
+    "expected_business_decision": "REJECTED_DUPLICATE",
+    "expected_conflicts": [
+      "DATE_MISMATCH",
+      "FILE_CONTENT_DIFFERS"
+    ],
+    "duplicate_of": "inv_perfect_01.pdf"
+  },
+  {
+    "filename": "inv_scanned_clean_07.pdf",
+    "processing_order": 8,
+    "request_id": "6b65a6a4-8b81-48f6-b38a-088ca65ed389",
+    "sha256": "704ef50facefa5aada98bb1df575e6c02a52e34668ae87b03ecd641055a3a19e",
+    "type": "scanned",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_scanned_noisy_08.pdf",
+    "processing_order": 9,
+    "request_id": "47378190-96da-4dac-b2ff-5d2a386ecbe0",
+    "sha256": "bef0cbccfdb0a0a4689b8887dcb8ab085f012c8e8d53c6673182d0195d1ce385",
+    "type": "scanned",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_missing_po_09.pdf",
+    "processing_order": 10,
+    "request_id": "c241330b-01a9-471f-9e8a-774bcf36d58b",
+    "sha256": "91bbbc1d9845cb39d4b5e57e56bd09ac83b988d749360977278c51acf093af5c",
+    "type": "digital",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": [],
+    "inferred_po": "PO-2026-006"
+  },
+  {
+    "filename": "inv_unknown_vendor_10.pdf",
+    "processing_order": 11,
+    "request_id": "6c307511-b2b9-437a-a8df-6ec4ce4a2bbd",
+    "sha256": "4b82d893e54a9f87067b42411b86ea37a683559de40b30c21f82decb31d51196",
+    "type": "digital",
+    "expected_business_decision": "NEEDS_REVIEW",
+    "expected_conflicts": [],
+    "expected_flags": [
+      "UNKNOWN_VENDOR"
+    ]
+  },
+  {
+    "filename": "inv_split_po_11a.pdf",
+    "processing_order": 12,
+    "request_id": "371ecd7b-27cd-4130-8722-9389571aa876",
+    "sha256": "bf14da6e5ff0d458c944a32cdb3d9738e82a75094dc6e9b2aa85a7b0e825cbca",
+    "type": "digital",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_split_po_11b.pdf",
+    "processing_order": 13,
+    "request_id": "1a2a73ed-562b-4f79-8374-59eef50bea63",
+    "sha256": "678e5732d1905221210f6faf13a112ad0e784157ed9dfb435b1629f4d603d9bb",
+    "type": "digital",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  },
+  {
+    "filename": "inv_split_po_11c.pdf",
+    "processing_order": 14,
+    "request_id": "5be6128e-18c2-4797-a142-ea7d17be3111",
+    "sha256": "251ba17f5d889c739fbc398aad5a6334f7b32350c3e33b39185f570d4d6fd75b",
+    "type": "digital",
+    "expected_business_decision": "NEEDS_REVIEW",
+    "expected_conflicts": [],
+    "expected_flags": [
+      "QUANTITY_EXCEEDS_RECEIVED"
+    ],
+    "deviation_pct": "3.00"
+  },
+  {
+    "filename": "inv_multi_po_12.pdf",
+    "processing_order": 15,
+    "request_id": "43b7a3a6-9a8d-4a03-980d-7b71d8f56413",
+    "sha256": "45b2931ea8b6c234db69ed149b1a0da3851502c79aaac0d483b6fb2b28890000",
+    "type": "digital",
+    "expected_business_decision": "APPROVED",
+    "expected_conflicts": []
+  }
+]

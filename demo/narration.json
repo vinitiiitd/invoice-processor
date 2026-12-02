@@ -1,0 +1,32 @@
+[
+  {
+    "seconds": 30,
+    "title": "Problem and approach",
+    "text": "This is PS one, Invoice Processing. Reading an invoice is only the first step. We also need to prevent duplicate payments, check cumulative purchase order spend, and preserve a clear reason for every outcome. This demonstration uses the real local application: Next.js for the reviewer, n8n for orchestration, FastAPI for extraction and policy, and PostgreSQL for transactional state. The narration is synthesized; the browser interactions and results are real."
+  },
+  {
+    "seconds": 60,
+    "title": "Happy path: evidence and reasoning",
+    "text": "We start with the perfect invoice fixture. The dashboard uploads its PDF to the authenticated workflow. The processing stages come from persisted audit events: upload, extraction, validation, duplicate checking, matching, decision, storage and notification. This invoice is approved. Its vendor and currency are recognized, its arithmetic is consistent, and its purchase order checks pass. The decision includes the reasoning and allocation rather than just a green badge. In the detail view, the PDF sits beside the extracted fields. Selecting the invoice number highlights the source evidence. This lets a reviewer verify where a value came from. The extraction method and confidence are visible, and the audit trail preserves the processing history. An approved allocation is posted atomically, so a retry cannot consume the purchase order twice."
+  },
+  {
+    "seconds": 60,
+    "title": "Split PO: cumulative three percent review",
+    "text": "Now consider three invoices against one purchase order authorized for ten thousand. The first invoice is three thousand three hundred, and the second is another three thousand three hundred. Both are approved partial invoices. The third asks for three thousand seven hundred. Its proposed cumulative amount is ten thousand three hundred, which is three percent over authorization. The policy sends this proposal to human review. There is also a goods receipt quantity flag. Crucially, the proposed third invoice is not posted. The approved amount remains six thousand six hundred while review is pending. Matching locks the purchase order row inside a serializable transaction. Persistent request identity, database constraints and bounded serialization retries protect this calculation when requests arrive concurrently. Review does not silently bypass those checks. Corrections go through the same policy with an expected revision."
+  },
+  {
+    "seconds": 60,
+    "title": "Noisy scanned PDF and conditional fallback",
+    "text": "The next fixture is an image-only noisy scan. There is no useful digital text layer, so the extractor renders the PDF and uses Tesseract. We can inspect the recovered fields, their confidence and the source highlights. The invoice is approved because the recovered values also pass deterministic business checks. There is an optional Claude fallback for low-confidence OCR, with structured output validation, sanitized document text and a five-second timeout. In this measured environment no provider key is configured. This particular noisy scan already succeeds with OCR, so Claude is not needed. Across all forty-five evaluation runs there were zero provider requests and zero provider cost. Text-only extraction missed the two scans; the OCR-capable pipelines recovered all fixture fields. That is evidence for OCR on this small synthetic corpus. It is not a measured claim that Claude improves accuracy, or that paid inference is free."
+  },
+  {
+    "seconds": 30,
+    "title": "History, audit and analytics",
+    "text": "The history view keeps submissions searchable by invoice, vendor and decision. Detail pages retain the original automatic result alongside the latest review state. Analytics are calculated from stored records, including duplicate prevention and review rates. Cost is shown as unavailable when historical telemetry cannot establish it. The full browser acceptance suite also corrects the unknown vendor, verifies revalidation and reconciles analytics with PostgreSQL."
+  },
+  {
+    "seconds": 30,
+    "title": "Evidence and next work",
+    "text": "The prior local validation passed one hundred forty-one backend tests, five dashboard tests, nine full-stack checks and all fifteen fixture decisions. The latest recheck found a variable throughput threshold, while decision and allocation checks passed. That limit is documented. Next steps are a larger real held-out corpus, measured paid-model evaluation, production identity and queued OCR workers. Public hosting and submission still require account setup."
+  }
+]

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+tmp/
+.env
+.secrets/
+
+.pytest_cache/
+.env.*
+!.env.example
+
+backups/
+.DS_Store
+test_fixtures.zip
+demo/invoice-processor-source.zip
+demo/invoice-processor-source.zip.sha256

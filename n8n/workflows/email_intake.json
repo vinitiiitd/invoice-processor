@@ -1,0 +1,146 @@
+{
+  "id": "invoiceEmailIntake",
+  "name": "Invoice email intake (IMAP)",
+  "active": false,
+  "versionId": "989a75fe-45b7-5a6a-b896-4517e627ea8e",
+  "nodes": [
+    {
+      "id": "c5aa91a8-ce27-5068-811f-101fa1842419",
+      "name": "AP Inbox (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "downloadAttachments": true,
+        "format": "simple"
+      },
+      "credentials": {
+        "imap": {
+          "id": "invoiceApMailbox",
+          "name": "Invoice AP Mailbox"
+        }
+      }
+    },
+    {
+      "id": "be49c7a5-10da-5259-bbe2-e4d39d2df120",
+      "name": "Extract PDF Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst items = $input.all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const binaries = item.binary || {};\n  for (const [key, meta] of Object.entries(binaries)) {\n    const name = String(meta.fileName || key || 'invoice.pdf');\n    const isPdf = meta.mimeType === 'application/pdf' || name.toLowerCase().endsWith('.pdf');\n    if (!isPdf) continue;\n    const buf = await this.helpers.getBinaryDataBuffer(i, key);\n    out.push({json: {\n      request_id: crypto.randomUUID(),\n      filename: name.slice(0, 255),\n      file_base64: buf.toString('base64'),\n      email_from: item.json?.from || null,\n      email_subject: item.json?.subject || null,\n    }});\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "16d48bc4-c2f4-5879-b286-536c0b1c0912",
+      "name": "Submit to Upload Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5678/webhook/invoice-upload",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id,filename:$json.filename,file_base64:$json.file_base64}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a8eaa4f7-c8e5-5661-bd37-bcd0fc667398",
+      "name": "Format Intake Outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst b = r.body ?? r;\nreturn [{json: {\n  request_id: b.request_id || null,\n  status: b.status || 'ERROR',\n  review_url: b.review_url || null,\n  notification_id: b.notification_id || null,\n  reasoning: b.reasoning || [],\n  error: b.error || null,\n}}];"
+      }
+    }
+  ],
+  "connections": {
+    "AP Inbox (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Attachments": {
+      "main": [
+        [
+          {
+            "node": "Submit to Upload Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit to Upload Workflow": {
+      "main": [
+        [
+          {
+            "node": "Format Intake Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 600,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}

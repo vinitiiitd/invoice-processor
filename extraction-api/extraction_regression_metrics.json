@@ -1,0 +1,186 @@
+{
+  "llm_mode": "disabled for corpus runs; no live improvement claimed",
+  "runs": [
+    {
+      "filename": "inv_perfect_01.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_slight_diff_02.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_large_diff_03.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_duplicate_04a.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_duplicate_04b.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_conflict_amt_05.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_conflict_date_06.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_scanned_clean_07.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 0.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_scanned_noisy_08.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 0.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_missing_po_09.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_unknown_vendor_10.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 0.625,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_split_po_11a.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_split_po_11b.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_split_po_11c.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    },
+    {
+      "filename": "inv_multi_po_12.pdf",
+      "pipeline": "pdfplumber_only",
+      "method": "pdfplumber",
+      "confidence": 1.0,
+      "fallback_status": "not_needed"
+    }
+  ],
+  "metrics": {
+    "pdfplumber_only": {
+      "vendor_name": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "invoice_number": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "invoice_date": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "currency": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "line_items": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "subtotal": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "tax": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "total": {
+        "tp": 13,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286
+      },
+      "po_references": {
+        "tp": 12,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.8571428571428571,
+        "f1": 0.923076923076923
+      }
+    }
+  }
+}

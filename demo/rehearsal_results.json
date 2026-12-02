@@ -1,0 +1,236 @@
+{
+  "attempts": [
+    {
+      "run": "run1",
+      "passed": false,
+      "completed_uploads": 4,
+      "failed_fixture": "inv_scanned_noisy_08.pdf",
+      "error": "OCR_TIMEOUT (HTTP 503)",
+      "context": "Backend suite ran concurrently with demo on constrained local resources. Demo volumes retained; no success claimed."
+    }
+  ],
+  "completed_runs": [
+    {
+      "run": "rehearsal1",
+      "started_at": "2026-11-27T07:30:40.498Z",
+      "capture": false,
+      "automated": true,
+      "checks": [
+        {
+          "filename": "inv_perfect_01.pdf",
+          "status": "APPROVED",
+          "request_id": "feea64c7-b25b-4a87-a4f1-d5ddba47500c",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11a.pdf",
+          "status": "APPROVED",
+          "request_id": "4d51e64d-c67b-4562-9d7c-2576ddce293c",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11b.pdf",
+          "status": "APPROVED",
+          "request_id": "fa3d44f0-41a6-44de-a807-701286df74eb",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11c.pdf",
+          "status": "NEEDS_REVIEW",
+          "request_id": "3675d27c-2fd6-4a10-8fcf-f557ed31ad99",
+          "stages": 8
+        },
+        {
+          "filename": "inv_scanned_noisy_08.pdf",
+          "status": "APPROVED",
+          "request_id": "e1b08daf-6ff7-479e-9302-2e03337a04dc",
+          "stages": 8
+        }
+      ],
+      "split_allocations": [
+        {
+          "tier": "MODERATE",
+          "po_id": "6814d0b9-6462-5cb7-ad26-1c262cb4b5f4",
+          "amount": "3700.0000",
+          "posted": false,
+          "po_number": "PO-2026-008",
+          "deviation_pct": "3.00",
+          "line_quantities": [
+            {
+              "line_num": 1,
+              "quantity": "37"
+            }
+          ]
+        }
+      ],
+      "scan": {
+        "method": "pdfplumber+tesseract",
+        "fallback_status": "not_needed",
+        "llm_calls": []
+      },
+      "analytics": {
+        "total_processed": 5,
+        "auto_approval_rate": 0.8,
+        "review_rate": 0.2,
+        "duplicate_count": 0,
+        "duplicate_prevented": {},
+        "duplicate_prevented_usd": "0",
+        "avg_processing_ms": 4886.035,
+        "ai_cost_per_invoice": null,
+        "ai_cost_note": "Provider billing costs are not recorded; no estimate is substituted.",
+        "timing_basis": "First WEBHOOK to first completed NOTIFY audit timestamp; completed measured runs only.",
+        "rate_basis": "Original automatic decisions, before human review."
+      },
+      "elapsed_seconds": 37.807,
+      "passed": true
+    },
+    {
+      "run": "rehearsal2",
+      "started_at": "2026-11-27T07:32:42.195Z",
+      "capture": false,
+      "automated": true,
+      "checks": [
+        {
+          "filename": "inv_perfect_01.pdf",
+          "status": "APPROVED",
+          "request_id": "7d1048da-83d1-4c04-872c-1ce01a114ee6",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11a.pdf",
+          "status": "APPROVED",
+          "request_id": "a60f078e-7719-416c-a512-c521870354de",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11b.pdf",
+          "status": "APPROVED",
+          "request_id": "7fda32f6-7581-4425-a1b2-924446b574e2",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11c.pdf",
+          "status": "NEEDS_REVIEW",
+          "request_id": "cf7fe0f2-4f31-4d1b-81a1-06737998c99c",
+          "stages": 8
+        },
+        {
+          "filename": "inv_scanned_noisy_08.pdf",
+          "status": "APPROVED",
+          "request_id": "8dbb91ff-e7eb-49be-a8c4-edee3ca9d6a3",
+          "stages": 8
+        }
+      ],
+      "split_allocations": [
+        {
+          "tier": "MODERATE",
+          "po_id": "6814d0b9-6462-5cb7-ad26-1c262cb4b5f4",
+          "amount": "3700.0000",
+          "posted": false,
+          "po_number": "PO-2026-008",
+          "deviation_pct": "3.00",
+          "line_quantities": [
+            {
+              "line_num": 1,
+              "quantity": "37"
+            }
+          ]
+        }
+      ],
+      "scan": {
+        "method": "pdfplumber+tesseract",
+        "fallback_status": "not_needed",
+        "llm_calls": []
+      },
+      "analytics": {
+        "total_processed": 5,
+        "auto_approval_rate": 0.8,
+        "review_rate": 0.2,
+        "duplicate_count": 0,
+        "duplicate_prevented": {},
+        "duplicate_prevented_usd": "0",
+        "avg_processing_ms": 4480.2594,
+        "ai_cost_per_invoice": null,
+        "ai_cost_note": "Provider billing costs are not recorded; no estimate is substituted.",
+        "timing_basis": "First WEBHOOK to first completed NOTIFY audit timestamp; completed measured runs only.",
+        "rate_basis": "Original automatic decisions, before human review."
+      },
+      "elapsed_seconds": 36.029,
+      "passed": true
+    },
+    {
+      "run": "rehearsal3",
+      "started_at": "2026-11-27T07:34:42.757Z",
+      "capture": true,
+      "automated": true,
+      "checks": [
+        {
+          "filename": "inv_perfect_01.pdf",
+          "status": "APPROVED",
+          "request_id": "41d84c96-ebed-41d1-994a-3d087aeb6466",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11a.pdf",
+          "status": "APPROVED",
+          "request_id": "26999353-d42e-4789-a824-ac2b35aa7105",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11b.pdf",
+          "status": "APPROVED",
+          "request_id": "81c0057d-5a3e-4e61-8a32-84920cc6ad27",
+          "stages": 8
+        },
+        {
+          "filename": "inv_split_po_11c.pdf",
+          "status": "NEEDS_REVIEW",
+          "request_id": "b658fa97-7b8a-4dd0-8f5b-13501e13ab86",
+          "stages": 8
+        },
+        {
+          "filename": "inv_scanned_noisy_08.pdf",
+          "status": "APPROVED",
+          "request_id": "81de1d30-8d35-40c4-8cb6-079b2abeb5a8",
+          "stages": 8
+        }
+      ],
+      "split_allocations": [
+        {
+          "tier": "MODERATE",
+          "po_id": "6814d0b9-6462-5cb7-ad26-1c262cb4b5f4",
+          "amount": "3700.0000",
+          "posted": false,
+          "po_number": "PO-2026-008",
+          "deviation_pct": "3.00",
+          "line_quantities": [
+            {
+              "line_num": 1,
+              "quantity": "37"
+            }
+          ]
+        }
+      ],
+      "scan": {
+        "method": "pdfplumber+tesseract",
+        "fallback_status": "not_needed",
+        "llm_calls": []
+      },
+      "analytics": {
+        "total_processed": 5,
+        "auto_approval_rate": 0.8,
+        "review_rate": 0.2,
+        "duplicate_count": 0,
+        "duplicate_prevented": {},
+        "duplicate_prevented_usd": "0",
+        "avg_processing_ms": 5297.015,
+        "ai_cost_per_invoice": null,
+        "ai_cost_note": "Provider billing costs are not recorded; no estimate is substituted.",
+        "timing_basis": "First WEBHOOK to first completed NOTIFY audit timestamp; completed measured runs only.",
+        "rate_basis": "Original automatic decisions, before human review."
+      },
+      "elapsed_seconds": 270.095,
+      "passed": true
+    }
+  ]
+}

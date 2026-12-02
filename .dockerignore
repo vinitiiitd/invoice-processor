@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+.secrets
+backups
+tmp
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.next
+demo/*.mp4
+test_fixtures.zip

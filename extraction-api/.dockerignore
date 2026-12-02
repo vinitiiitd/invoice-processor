@@ -1,0 +1,14 @@
+.venv
+__pycache__
+.pytest_cache
+*.pyc
+.env
+.env.*
+!.env.example
+test_fixtures/invoices
+test_fixtures/__pycache__
+extraction_metrics.json
+test_extraction.py
+test_decision.py
+tests
+conftest.py

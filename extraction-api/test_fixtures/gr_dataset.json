@@ -1,0 +1,106 @@
+[
+  {
+    "id": "bcd4afa0-bd44-5d61-b9ea-b6f31e998e34",
+    "gr_number": "GR-2026-001",
+    "po_id": "e9d207a4-6461-5b2b-9a0a-75e8b7b7d7e6",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "10",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "d62b0914-e0a0-5b86-a22f-d16a9bfec3d7",
+    "gr_number": "GR-2026-002",
+    "po_id": "918032d8-c6b3-5e13-9152-c67a4e300617",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "10",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "151aac90-0a8f-54ba-851a-c9a176723eb4",
+    "gr_number": "GR-2026-003",
+    "po_id": "63771ca3-c15f-523d-9bb7-374024daf6cd",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "10",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "cf8f3aeb-0149-58ca-8a66-d7a6f4333af2",
+    "gr_number": "GR-2026-004",
+    "po_id": "126dae68-7483-5f1f-a9f8-1ee981f360c3",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "10",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "fafd9b7f-bfd8-5a31-9167-27b52607b07a",
+    "gr_number": "GR-2026-005",
+    "po_id": "1e718cce-9a0f-57c8-9813-5a49bf9f9859",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "10",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "3ba07fb4-2f51-5f1c-ad36-d9686659e0ca",
+    "gr_number": "GR-2026-006",
+    "po_id": "4ab9d6f2-bb5b-5cfb-813a-74e3b4f2674d",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "5",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "57b9eef3-f381-5f19-929e-2ee725dab507",
+    "gr_number": "GR-2026-008",
+    "po_id": "6814d0b9-6462-5cb7-ad26-1c262cb4b5f4",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "100",
+        "notes": "Received in full"
+      }
+    ]
+  },
+  {
+    "id": "1ea5ca1e-80ee-52da-8493-ae004efc0949",
+    "gr_number": "GR-2026-009",
+    "po_id": "b721a594-3b95-5901-a63d-5de413af247d",
+    "received_date": "2026-01-14",
+    "line_items": [
+      {
+        "line_num": 1,
+        "qty_received": "4",
+        "notes": "Received in full"
+      }
+    ]
+  }
+]

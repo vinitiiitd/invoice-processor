@@ -1,0 +1,30 @@
+[
+  {
+    "filename": "edge_bundled_items.pdf",
+    "request_id": "a85500ce-747c-5800-b10b-a50eedfe8dbf",
+    "sha256": "1a409cd3eaeea0854e193df94f11320a975864869002d79ad56d6b5cfae9fae5",
+    "expected_business_decision": "APPROVED_WITH_NOTES",
+    "summary": "Different vendor layout billing a bundled line item against a multi-line 2-way PO"
+  },
+  {
+    "filename": "edge_embedded_tax.pdf",
+    "request_id": "e476deb8-b2d8-531e-b603-5d773d81ba9a",
+    "sha256": "7dad8b6ebb98bd516216b23fb49d6ef39d90ddd3a2b7799d1af670ddcb068a8d",
+    "expected_business_decision": "APPROVED",
+    "summary": "Tax-inclusive invoice without separated subtotal/tax rows, non-ISO date, and Ref # ID"
+  },
+  {
+    "filename": "edge_missing_fields.pdf",
+    "request_id": "632497fc-f71b-5039-ad63-0a08574a27b2",
+    "sha256": "7c4f69f3dc90c6d6161ee1f7e7ea66c1994cfcddea6bb6a0501bee5ddeed460f",
+    "expected_business_decision": "NEEDS_REVIEW",
+    "summary": "Invoice missing critical identifier and issue date routes cleanly to review"
+  },
+  {
+    "filename": "edge_vendor_alias_multipage.pdf",
+    "request_id": "fec4b609-4f85-5ab0-b211-c8a6b5f29210",
+    "sha256": "1b0e397e5d19b03183a849be7ce0db23f028a95d46314d33fbfa6e02a390e7e2",
+    "expected_business_decision": "APPROVED",
+    "summary": "Multi-page invoice using vendor alias (Acme Corp.), DD/MM/YYYY date, and Amount due"
+  }
+]

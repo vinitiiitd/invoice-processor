@@ -1,0 +1,3551 @@
+{
+  "id": "invoiceUploadDay4",
+  "name": "Invoice processing - Day 4",
+  "active": false,
+  "versionId": "f998f469-4eaf-5ed0-a1c1-efbafab36e8e",
+  "nodes": [
+    {
+      "id": "6e7e3844-fee3-5f77-8bed-f9af7dcf0bcb",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {request_id:$json.request_id,error:$json.error||{code:'WORKFLOW_ERROR',message:'Workflow failed'},existing:$json.existing||null} }}",
+        "options": {
+          "responseCode": "={{ Number($json.http_status)>=400 ? Number($json.http_status) : 502 }}"
+        }
+      }
+    },
+    {
+      "id": "b134971b-83bb-5f06-be30-31d540680a60",
+      "name": "Upload Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoice-upload",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "webhookId": "cf8d6e1c-0f78-505a-9dc7-9a92c5ab8c73"
+    },
+    {
+      "id": "a4363721-8b19-5473-bba0-9e1470598c80",
+      "name": "Initialize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b=$input.first().json.body||{};const valid=typeof b.request_id==='string'&&b.request_id.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.request_id||'');return [{json:{request_id:valid?b.request_id:null,filename:typeof b.filename==='string'?b.filename.slice(0,256):null,extract_attempt:0,polls:0,route:valid?'next':'error',http_status:valid?200:400,error:valid?null:{code:'INVALID_REQUEST_ID',message:'Supply a UUID v4 request_id'}}}];"
+      }
+    },
+    {
+      "id": "9e4f4e0d-14b0-5e68-86fe-df4b51ab33b8",
+      "name": "Valid Request ID",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "eb715a78-0fa9-57ed-9595-a08ebc74019b",
+      "name": "File Validation State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "418f6305-e9f4-5c79-a205-3c513b9dd0a3",
+      "name": "File Validation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/validate-file",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id,file_base64:$('Upload Webhook').first().json.body.file_base64,filename:$json.filename}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9e90794d-5978-50b9-8e81-104fe410a4c6",
+      "name": "Route File Validation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const c=$('File Validation State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.file_hash=b.file_hash;out.page_count=b.page_count;out.error=null;delete out.file_base64;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "80e25bb6-f99e-5c71-8b48-28ddfb7a261f",
+      "name": "Audit Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Initialize').last().json.request_id,invoice_id:$('Initialize').last().json.decision?.invoice_id || $('Initialize').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Webhook:'+String($runIndex),stage:\"WEBHOOK\",action:($('Initialize').last().json.skipped ? 'SKIPPED_CACHED' : ($('Initialize').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Initialize').last().json.route === 'poll' ? 'PROCESSING' : ($('Initialize').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Initialize').last().json.file_hash||null},after_json:{route:$('Initialize').last().json.route,http_status:$('Initialize').last().json.http_status,status:$('Initialize').last().json.decision?.status,revision:$('Initialize').last().json.decision?.revision,attempt:$('Initialize').last().json.extract_attempt||0,polls:$('Initialize').last().json.polls||0,wait_seconds:$('Initialize').last().json.wait_seconds,changed_fields:Object.keys($('Initialize').last().json.review?.corrections||{}),review_action:$('Initialize').last().json.review?.action,error:$('Initialize').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "afb3bcb0-d141-5972-8f9d-ac6f3050bb58",
+      "name": "After Audit Webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Initialize').last().json}];"
+      }
+    },
+    {
+      "id": "a7681c22-3e27-55ae-a0c6-86379f4bd8d6",
+      "name": "Hash State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "a4f96412-7948-51cf-807d-19104dfcf740",
+      "name": "Hash Duplicate Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/check-hash",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id,file_hash:$json.file_hash}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4cc494ad-f90f-5d2a-9d90-5e4b03948dff",
+      "name": "Route Hash",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Hash State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,http_status:s,error:null};if(s===202||b.kind==='processing'){out.polls=(c.polls||0)+1;out.wait_seconds=Math.max(1,Math.min(30,Number(r.headers?.['retry-after']||b.retry_after||2)));out.route=out.polls<=90?'poll':'error';if(out.route==='error'){out.http_status=504;out.error={code:'PROCESSING_TIMEOUT',message:'Polling limit reached'};}}else if(s>=400){out.route='error';out.error=b.error||{code:'HASH_CHECK_FAILED',message:'Hash check failed'};out.existing=b.existing||null;}else if(b.kind==='failed'){out.route='error';out.http_status=b.error?.status_code||422;out.error=b.error;}else{out.route=b.kind;out.extraction=b.extraction||c.extraction;out.decision=b.decision||c.decision;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "440fbc97-cba3-5e56-8183-277b34326412",
+      "name": "Audit File Validation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route File Validation').last().json.request_id,invoice_id:$('Route File Validation').last().json.decision?.invoice_id || $('Route File Validation').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit File Validation:'+String($runIndex),stage:\"FILE_VALIDATION\",action:($('Route File Validation').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route File Validation').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route File Validation').last().json.route === 'poll' ? 'PROCESSING' : ($('Route File Validation').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route File Validation').last().json.file_hash||null},after_json:{route:$('Route File Validation').last().json.route,http_status:$('Route File Validation').last().json.http_status,status:$('Route File Validation').last().json.decision?.status,revision:$('Route File Validation').last().json.decision?.revision,attempt:$('Route File Validation').last().json.extract_attempt||0,polls:$('Route File Validation').last().json.polls||0,wait_seconds:$('Route File Validation').last().json.wait_seconds,changed_fields:Object.keys($('Route File Validation').last().json.review?.corrections||{}),review_action:$('Route File Validation').last().json.review?.action,error:$('Route File Validation').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f03980e7-a6d9-51fd-8936-7089f85f65f3",
+      "name": "After Audit File Validation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route File Validation').last().json}];"
+      }
+    },
+    {
+      "id": "f87379b5-1320-5d62-9eec-fdcdc1eafc73",
+      "name": "File Validation Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "30db8953-6a2e-52b0-9cde-3b9ac632ce12",
+      "name": "Audit Hash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Hash').last().json.request_id,invoice_id:$('Route Hash').last().json.decision?.invoice_id || $('Route Hash').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Hash:'+String($runIndex),stage:\"HASH_DUPLICATE_CHECK\",action:($('Route Hash').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Hash').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Hash').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Hash').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Hash').last().json.file_hash||null},after_json:{route:$('Route Hash').last().json.route,http_status:$('Route Hash').last().json.http_status,status:$('Route Hash').last().json.decision?.status,revision:$('Route Hash').last().json.decision?.revision,attempt:$('Route Hash').last().json.extract_attempt||0,polls:$('Route Hash').last().json.polls||0,wait_seconds:$('Route Hash').last().json.wait_seconds,changed_fields:Object.keys($('Route Hash').last().json.review?.corrections||{}),review_action:$('Route Hash').last().json.review?.action,error:$('Route Hash').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b914f3a8-7916-55d7-8861-4ce1f08d5f7b",
+      "name": "After Audit Hash",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Hash').last().json}];"
+      }
+    },
+    {
+      "id": "7c75e59b-aa98-590f-bb23-0fdb2007f302",
+      "name": "Hash Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "new",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "extracted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "extracted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "decided",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "decided"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "poll",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "poll"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "b769bde8-654f-5e8e-8f0a-2c17f84b99cd",
+      "name": "Extract State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "be4ffd96-b2dd-5e2b-8022-ccb47953f0f6",
+      "name": "Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/extract",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id,pdf_base64:$('Upload Webhook').first().json.body.file_base64,pipeline:'pdfplumber_tesseract_llm'}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5e0e1754-77c7-5d0f-9add-f4b86aae853c",
+      "name": "Route Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Executed by n8n Code v2. Also exercised directly by the workflow unit tests.\nconst context = $('Extract State').last().json;\nconst response = $input.first().json;\nconst status = Number(response.statusCode || (response.error ? 503 : 200));\nconst body = response.body ?? response;\nconst out = {...context, http_status: status, route: 'next'};\nif (status === 200 && body.fields) {\n  out.extraction = body;\n} else if (status === 202) {\n  out.polls = (context.polls || 0) + 1;\n  out.wait_seconds = Math.max(1, Math.min(30, Number(response.headers?.['retry-after'] || 2)));\n  out.route = out.polls <= 90 ? 'poll' : 'error';\n  out.error = out.route === 'error' ? {code: 'PROCESSING_TIMEOUT', message: 'Processing did not finish before the polling limit.'} : null;\n  if (out.route === 'error') out.http_status = 504;\n} else if (status === 409 && body.error?.code === 'IDEMPOTENCY_CONFLICT') {\n  out.route = 'recheck'; // Hash check returns the existing result with explicit 409 provenance.\n} else if ([429, 500, 502, 503, 504].includes(status) && (context.extract_attempt || 0) < 2) {\n  out.wait_seconds = [5, 15][context.extract_attempt || 0];\n  out.extract_attempt = (context.extract_attempt || 0) + 1;\n  out.route = 'retry';\n} else {\n  out.route = 'error';\n  out.error = body.error || {code: 'EXTRACTION_FAILED', message: 'Extraction failed.'};\n  if (status < 400) out.http_status = 502;\n}\nreturn [{json: out}];\n"
+      }
+    },
+    {
+      "id": "9d820aad-1139-594a-8776-e7dd0f38203b",
+      "name": "Audit Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Extract').last().json.request_id,invoice_id:$('Route Extract').last().json.decision?.invoice_id || $('Route Extract').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Extract:'+String($runIndex),stage:\"EXTRACT\",action:($('Route Extract').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Extract').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Extract').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Extract').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Extract').last().json.file_hash||null},after_json:{route:$('Route Extract').last().json.route,http_status:$('Route Extract').last().json.http_status,status:$('Route Extract').last().json.decision?.status,revision:$('Route Extract').last().json.decision?.revision,attempt:$('Route Extract').last().json.extract_attempt||0,polls:$('Route Extract').last().json.polls||0,wait_seconds:$('Route Extract').last().json.wait_seconds,changed_fields:Object.keys($('Route Extract').last().json.review?.corrections||{}),review_action:$('Route Extract').last().json.review?.action,error:$('Route Extract').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d4f1dade-5058-5503-b9aa-31616d293de1",
+      "name": "After Audit Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Extract').last().json}];"
+      }
+    },
+    {
+      "id": "a4392088-a689-5679-a4ca-9310dfe278f4",
+      "name": "Extract Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2640,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "retry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "retry"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "poll",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "poll"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "recheck",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recheck"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "f0917051-db72-56b3-9026-5bbc152edcc6",
+      "name": "Resume Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{...$input.first().json,route:'next',skipped:true,error:null}}];"
+      }
+    },
+    {
+      "id": "42ad0173-cde0-50ee-84ca-f059acc3e53b",
+      "name": "Audit Resumed Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Resume Extraction').last().json.request_id,invoice_id:$('Resume Extraction').last().json.decision?.invoice_id || $('Resume Extraction').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Resumed Extract:'+String($runIndex),stage:\"EXTRACT\",action:($('Resume Extraction').last().json.skipped ? 'SKIPPED_CACHED' : ($('Resume Extraction').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Resume Extraction').last().json.route === 'poll' ? 'PROCESSING' : ($('Resume Extraction').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Resume Extraction').last().json.file_hash||null},after_json:{route:$('Resume Extraction').last().json.route,http_status:$('Resume Extraction').last().json.http_status,status:$('Resume Extraction').last().json.decision?.status,revision:$('Resume Extraction').last().json.decision?.revision,attempt:$('Resume Extraction').last().json.extract_attempt||0,polls:$('Resume Extraction').last().json.polls||0,wait_seconds:$('Resume Extraction').last().json.wait_seconds,changed_fields:Object.keys($('Resume Extraction').last().json.review?.corrections||{}),review_action:$('Resume Extraction').last().json.review?.action,error:$('Resume Extraction').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4728b9df-30af-569a-a328-9a656d3b1782",
+      "name": "After Audit Resumed Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Resume Extraction').last().json}];"
+      }
+    },
+    {
+      "id": "42f56212-80c3-5797-bb19-93e06a95d95a",
+      "name": "Validate State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        600
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "9ca565e2-462e-5169-8155-10f3e979d85f",
+      "name": "Validate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/validate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c1ca7afa-937c-5730-b86d-d4afc301d1f8",
+      "name": "Route Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Validate State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.validation=b;out.skipped=false;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "9003f915-26df-57e0-95e3-8872eddc91c2",
+      "name": "Business Duplicate Check State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        600
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "483efd1d-9ce9-5874-9582-9130d1710f81",
+      "name": "Business Duplicate Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/check-business-duplicate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "37b6c3bd-37f9-5d82-ba54-8a150c643ff5",
+      "name": "Route Business Duplicate Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Business Duplicate Check State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.duplicate_check=b;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "1ab08459-19d0-5e5c-bed6-badd6947555a",
+      "name": "Audit Validate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Validate').last().json.request_id,invoice_id:$('Route Validate').last().json.decision?.invoice_id || $('Route Validate').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Validate:'+String($runIndex),stage:\"VALIDATE\",action:($('Route Validate').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Validate').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Validate').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Validate').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Validate').last().json.file_hash||null},after_json:{route:$('Route Validate').last().json.route,http_status:$('Route Validate').last().json.http_status,status:$('Route Validate').last().json.decision?.status,revision:$('Route Validate').last().json.decision?.revision,attempt:$('Route Validate').last().json.extract_attempt||0,polls:$('Route Validate').last().json.polls||0,wait_seconds:$('Route Validate').last().json.wait_seconds,changed_fields:Object.keys($('Route Validate').last().json.review?.corrections||{}),review_action:$('Route Validate').last().json.review?.action,error:$('Route Validate').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "08ebef72-4553-5e77-817d-61ecb6bf49e1",
+      "name": "After Audit Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Validate').last().json}];"
+      }
+    },
+    {
+      "id": "af0f338d-012d-578d-9502-2dfd46794a09",
+      "name": "Validate Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2640,
+        600
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "19f4dd62-a282-5069-bdf5-49be9a881fa3",
+      "name": "Match Decide State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        900
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "1c50fdf0-0f1e-5a10-8d27-852ae07bca5f",
+      "name": "Match Decide",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        900
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/match-decide",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({extraction:$json.extraction}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "86e8122c-2048-55b6-a23d-4d3ef470a60b",
+      "name": "Route Match Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Match Decide State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.decision=b;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "dfe3dd59-2dfc-555b-849c-ed12d6e23525",
+      "name": "Audit Business Duplicate Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        900
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Business Duplicate Check').last().json.request_id,invoice_id:$('Route Business Duplicate Check').last().json.decision?.invoice_id || $('Route Business Duplicate Check').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Business Duplicate Check:'+String($runIndex),stage:\"BUSINESS_DUPLICATE_CHECK\",action:($('Route Business Duplicate Check').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Business Duplicate Check').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Business Duplicate Check').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Business Duplicate Check').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Business Duplicate Check').last().json.file_hash||null},after_json:{route:$('Route Business Duplicate Check').last().json.route,http_status:$('Route Business Duplicate Check').last().json.http_status,status:$('Route Business Duplicate Check').last().json.decision?.status,revision:$('Route Business Duplicate Check').last().json.decision?.revision,attempt:$('Route Business Duplicate Check').last().json.extract_attempt||0,polls:$('Route Business Duplicate Check').last().json.polls||0,wait_seconds:$('Route Business Duplicate Check').last().json.wait_seconds,changed_fields:Object.keys($('Route Business Duplicate Check').last().json.review?.corrections||{}),review_action:$('Route Business Duplicate Check').last().json.review?.action,error:$('Route Business Duplicate Check').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3bad60bf-de98-592a-abdf-20f79b4c7c1d",
+      "name": "After Audit Business Duplicate Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Business Duplicate Check').last().json}];"
+      }
+    },
+    {
+      "id": "74fdb36d-ca96-59b7-93af-088c415567e6",
+      "name": "Business Duplicate Check Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        900
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "ebc97449-885f-5c83-985c-774a8eed700d",
+      "name": "Branch Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const c=$input.first().json;const s=c.decision?.status;return [{json:{...c,route:'next',branch:['APPROVED','APPROVED_WITH_NOTES'].includes(s)?'approved':s==='NEEDS_REVIEW'?'review':'rejected'}}];"
+      }
+    },
+    {
+      "id": "935fe01a-cd3b-5872-8e82-a88c030c174f",
+      "name": "Decision Branch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1680,
+        900
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.branch }}",
+                    "rightValue": "approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.branch }}",
+                    "rightValue": "review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.branch }}",
+                    "rightValue": "rejected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rejected"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "76e70144-fb52-52b4-9f40-7dc91a9bb140",
+      "name": "Store Committed Result State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        900
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "e6365c66-c3b0-53e9-bd98-ea86e3661935",
+      "name": "Store Committed Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        900
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/store",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "335ab988-739f-5236-917e-9bf84d93bbee",
+      "name": "Route Store Committed Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        900
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Store Committed Result State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.decision=b.decision;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "c16a5b45-56c6-553e-848a-c32ed80e0d10",
+      "name": "Approved State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        900
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "1616c8a4-ff1b-5cf6-ba11-d10a7a98488c",
+      "name": "Audit Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        1200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Approved State').last().json.request_id,invoice_id:$('Approved State').last().json.decision?.invoice_id || $('Approved State').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Approved:'+String($runIndex),stage:\"BRANCH_APPROVED\",action:($('Approved State').last().json.skipped ? 'SKIPPED_CACHED' : ($('Approved State').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Approved State').last().json.route === 'poll' ? 'PROCESSING' : ($('Approved State').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Approved State').last().json.file_hash||null},after_json:{route:$('Approved State').last().json.route,http_status:$('Approved State').last().json.http_status,status:$('Approved State').last().json.decision?.status,revision:$('Approved State').last().json.decision?.revision,attempt:$('Approved State').last().json.extract_attempt||0,polls:$('Approved State').last().json.polls||0,wait_seconds:$('Approved State').last().json.wait_seconds,changed_fields:Object.keys($('Approved State').last().json.review?.corrections||{}),review_action:$('Approved State').last().json.review?.action,error:$('Approved State').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2089170a-cb21-54ab-aa81-0e42a9232d3e",
+      "name": "After Audit Approved",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Approved State').last().json}];"
+      }
+    },
+    {
+      "id": "d900589a-18a7-51ab-9a4d-672aa590010a",
+      "name": "Human Review Queue State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "70f9497e-1643-578b-b813-cfb6bd04e575",
+      "name": "Audit Human Review Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        1200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Human Review Queue State').last().json.request_id,invoice_id:$('Human Review Queue State').last().json.decision?.invoice_id || $('Human Review Queue State').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Human Review Queue:'+String($runIndex),stage:\"HUMAN_REVIEW\",action:($('Human Review Queue State').last().json.skipped ? 'SKIPPED_CACHED' : ($('Human Review Queue State').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Human Review Queue State').last().json.route === 'poll' ? 'PROCESSING' : ($('Human Review Queue State').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Human Review Queue State').last().json.file_hash||null},after_json:{route:$('Human Review Queue State').last().json.route,http_status:$('Human Review Queue State').last().json.http_status,status:$('Human Review Queue State').last().json.decision?.status,revision:$('Human Review Queue State').last().json.decision?.revision,attempt:$('Human Review Queue State').last().json.extract_attempt||0,polls:$('Human Review Queue State').last().json.polls||0,wait_seconds:$('Human Review Queue State').last().json.wait_seconds,changed_fields:Object.keys($('Human Review Queue State').last().json.review?.corrections||{}),review_action:$('Human Review Queue State').last().json.review?.action,error:$('Human Review Queue State').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9294cfb1-24e5-5e98-aff9-b34bb96163d9",
+      "name": "After Audit Human Review Queue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Human Review Queue State').last().json}];"
+      }
+    },
+    {
+      "id": "9232516c-2d33-540a-8c3c-bd2e416ea5cc",
+      "name": "Rejected State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "15864313-a755-57e2-9bc0-0eb729845d94",
+      "name": "Audit Rejected",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        1200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Rejected State').last().json.request_id,invoice_id:$('Rejected State').last().json.decision?.invoice_id || $('Rejected State').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Rejected:'+String($runIndex),stage:\"BRANCH_REJECTED\",action:($('Rejected State').last().json.skipped ? 'SKIPPED_CACHED' : ($('Rejected State').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Rejected State').last().json.route === 'poll' ? 'PROCESSING' : ($('Rejected State').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Rejected State').last().json.file_hash||null},after_json:{route:$('Rejected State').last().json.route,http_status:$('Rejected State').last().json.http_status,status:$('Rejected State').last().json.decision?.status,revision:$('Rejected State').last().json.decision?.revision,attempt:$('Rejected State').last().json.extract_attempt||0,polls:$('Rejected State').last().json.polls||0,wait_seconds:$('Rejected State').last().json.wait_seconds,changed_fields:Object.keys($('Rejected State').last().json.review?.corrections||{}),review_action:$('Rejected State').last().json.review?.action,error:$('Rejected State').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "3afffbca-6532-56ec-81ba-82048a9e7742",
+      "name": "After Audit Rejected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Rejected State').last().json}];"
+      }
+    },
+    {
+      "id": "cd5b4b75-9d66-55e3-9c52-5c6bbe4c07b9",
+      "name": "Notify State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "93dc95a7-290d-54d2-9727-74152820ba5c",
+      "name": "Notify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        1200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/workflow/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({request_id:$json.request_id}) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "847c4eee-ed05-5a4c-bdb3-9927d7fb7373",
+      "name": "Route Notify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        1200
+      ],
+      "parameters": {
+        "jsCode": "const c=$('Notify State').last().json;const r=$input.first().json;const b=r.body??r;const s=Number(r.statusCode||(r.error?503:200));const out={...c,skipped:false,route:s>=200&&s<300?'next':'error',http_status:s};if(out.route==='error')out.error=b.error||{code:'UPSTREAM_ERROR',message:'Stage failed'};else{out.final=b;out.decision=b;}return [{json:out}];"
+      }
+    },
+    {
+      "id": "418f2082-8fc1-5efe-9179-6afde4eeab64",
+      "name": "Audit Store",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        1200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Store Committed Result').last().json.request_id,invoice_id:$('Route Store Committed Result').last().json.decision?.invoice_id || $('Route Store Committed Result').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Store:'+String($runIndex),stage:\"STORE\",action:($('Route Store Committed Result').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Store Committed Result').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Store Committed Result').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Store Committed Result').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Store Committed Result').last().json.file_hash||null},after_json:{route:$('Route Store Committed Result').last().json.route,http_status:$('Route Store Committed Result').last().json.http_status,status:$('Route Store Committed Result').last().json.decision?.status,revision:$('Route Store Committed Result').last().json.decision?.revision,attempt:$('Route Store Committed Result').last().json.extract_attempt||0,polls:$('Route Store Committed Result').last().json.polls||0,wait_seconds:$('Route Store Committed Result').last().json.wait_seconds,changed_fields:Object.keys($('Route Store Committed Result').last().json.review?.corrections||{}),review_action:$('Route Store Committed Result').last().json.review?.action,error:$('Route Store Committed Result').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "20030d55-f487-52c0-9dab-72825decf335",
+      "name": "After Audit Store",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1500
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Store Committed Result').last().json}];"
+      }
+    },
+    {
+      "id": "9b2a2079-37c2-5d53-99b1-49b19ff2e5ed",
+      "name": "Store Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        240,
+        1500
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "90f0707f-c18b-5f4a-8c3e-e8b40d02c70c",
+      "name": "Audit Notify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        1500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Notify').last().json.request_id,invoice_id:$('Route Notify').last().json.decision?.invoice_id || $('Route Notify').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Notify:'+String($runIndex),stage:\"NOTIFY\",action:($('Route Notify').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Notify').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Notify').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Notify').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Notify').last().json.file_hash||null},after_json:{route:$('Route Notify').last().json.route,http_status:$('Route Notify').last().json.http_status,status:$('Route Notify').last().json.decision?.status,revision:$('Route Notify').last().json.decision?.revision,attempt:$('Route Notify').last().json.extract_attempt||0,polls:$('Route Notify').last().json.polls||0,wait_seconds:$('Route Notify').last().json.wait_seconds,changed_fields:Object.keys($('Route Notify').last().json.review?.corrections||{}),review_action:$('Route Notify').last().json.review?.action,error:$('Route Notify').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c22e151a-50a8-573c-85b2-8b6dd8a0cd92",
+      "name": "After Audit Notify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1500
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Notify').last().json}];"
+      }
+    },
+    {
+      "id": "b797753e-4857-5e07-9a0e-5f8a655de3f6",
+      "name": "Notify Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        1500
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "6bf871a2-73fa-5971-be5e-dcea5c39ec2b",
+      "name": "Respond Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1200,
+        1500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.final }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "5010b3e1-753a-559c-9c06-67a071ed733d",
+      "name": "Audit Match Decide",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        1500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Match Decide').last().json.request_id,invoice_id:$('Route Match Decide').last().json.decision?.invoice_id || $('Route Match Decide').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Match Decide:'+String($runIndex),stage:\"MATCH_DECIDE\",action:($('Route Match Decide').last().json.skipped ? 'SKIPPED_CACHED' : ($('Route Match Decide').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Route Match Decide').last().json.route === 'poll' ? 'PROCESSING' : ($('Route Match Decide').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Match Decide').last().json.file_hash||null},after_json:{route:$('Route Match Decide').last().json.route,http_status:$('Route Match Decide').last().json.http_status,status:$('Route Match Decide').last().json.decision?.status,revision:$('Route Match Decide').last().json.decision?.revision,attempt:$('Route Match Decide').last().json.extract_attempt||0,polls:$('Route Match Decide').last().json.polls||0,wait_seconds:$('Route Match Decide').last().json.wait_seconds,changed_fields:Object.keys($('Route Match Decide').last().json.review?.corrections||{}),review_action:$('Route Match Decide').last().json.review?.action,error:$('Route Match Decide').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d31a5176-5d4d-5f6a-9085-96861b4d6fa2",
+      "name": "After Audit Match Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        1500
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Match Decide').last().json}];"
+      }
+    },
+    {
+      "id": "bc6bcfc7-42b4-515f-9600-eb1e2f9e4077",
+      "name": "Match Decide Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1920,
+        1500
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "next",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "next"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "c71feac1-146d-5143-97e0-cf2488762568",
+      "name": "Cached Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        1500
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{...$input.first().json,route:'next',skipped:true,error:null}}];"
+      }
+    },
+    {
+      "id": "2d58a115-293d-5756-9743-72a3aee6f9b0",
+      "name": "Audit Cached Extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        1500
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Cached Decision').last().json.request_id,invoice_id:$('Cached Decision').last().json.decision?.invoice_id || $('Cached Decision').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Cached Extract:'+String($runIndex),stage:\"EXTRACT\",action:($('Cached Decision').last().json.skipped ? 'SKIPPED_CACHED' : ($('Cached Decision').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('Cached Decision').last().json.route === 'poll' ? 'PROCESSING' : ($('Cached Decision').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Cached Decision').last().json.file_hash||null},after_json:{route:$('Cached Decision').last().json.route,http_status:$('Cached Decision').last().json.http_status,status:$('Cached Decision').last().json.decision?.status,revision:$('Cached Decision').last().json.decision?.revision,attempt:$('Cached Decision').last().json.extract_attempt||0,polls:$('Cached Decision').last().json.polls||0,wait_seconds:$('Cached Decision').last().json.wait_seconds,changed_fields:Object.keys($('Cached Decision').last().json.review?.corrections||{}),review_action:$('Cached Decision').last().json.review?.action,error:$('Cached Decision').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a31322ef-6058-5ed8-b0c0-39de38fb2b8a",
+      "name": "After Audit Cached Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        1500
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Cached Decision').last().json}];"
+      }
+    },
+    {
+      "id": "6abd1d01-bdc7-5d03-80a3-8f9e67b47cfd",
+      "name": "Audit Cached Validate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        1800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('After Audit Cached Extract').last().json.request_id,invoice_id:$('After Audit Cached Extract').last().json.decision?.invoice_id || $('After Audit Cached Extract').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Cached Validate:'+String($runIndex),stage:\"VALIDATE\",action:($('After Audit Cached Extract').last().json.skipped ? 'SKIPPED_CACHED' : ($('After Audit Cached Extract').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('After Audit Cached Extract').last().json.route === 'poll' ? 'PROCESSING' : ($('After Audit Cached Extract').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('After Audit Cached Extract').last().json.file_hash||null},after_json:{route:$('After Audit Cached Extract').last().json.route,http_status:$('After Audit Cached Extract').last().json.http_status,status:$('After Audit Cached Extract').last().json.decision?.status,revision:$('After Audit Cached Extract').last().json.decision?.revision,attempt:$('After Audit Cached Extract').last().json.extract_attempt||0,polls:$('After Audit Cached Extract').last().json.polls||0,wait_seconds:$('After Audit Cached Extract').last().json.wait_seconds,changed_fields:Object.keys($('After Audit Cached Extract').last().json.review?.corrections||{}),review_action:$('After Audit Cached Extract').last().json.review?.action,error:$('After Audit Cached Extract').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cbf33ab0-d135-5830-9574-209cfc634b8c",
+      "name": "After Audit Cached Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1800
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('After Audit Cached Extract').last().json}];"
+      }
+    },
+    {
+      "id": "956b1f09-3b16-5a1c-9b2f-2bad0edc4ab5",
+      "name": "Audit Cached Business Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        1800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('After Audit Cached Validate').last().json.request_id,invoice_id:$('After Audit Cached Validate').last().json.decision?.invoice_id || $('After Audit Cached Validate').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Cached Business Check:'+String($runIndex),stage:\"BUSINESS_DUPLICATE_CHECK\",action:($('After Audit Cached Validate').last().json.skipped ? 'SKIPPED_CACHED' : ($('After Audit Cached Validate').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('After Audit Cached Validate').last().json.route === 'poll' ? 'PROCESSING' : ($('After Audit Cached Validate').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('After Audit Cached Validate').last().json.file_hash||null},after_json:{route:$('After Audit Cached Validate').last().json.route,http_status:$('After Audit Cached Validate').last().json.http_status,status:$('After Audit Cached Validate').last().json.decision?.status,revision:$('After Audit Cached Validate').last().json.decision?.revision,attempt:$('After Audit Cached Validate').last().json.extract_attempt||0,polls:$('After Audit Cached Validate').last().json.polls||0,wait_seconds:$('After Audit Cached Validate').last().json.wait_seconds,changed_fields:Object.keys($('After Audit Cached Validate').last().json.review?.corrections||{}),review_action:$('After Audit Cached Validate').last().json.review?.action,error:$('After Audit Cached Validate').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "98b16aa6-bf04-51da-966d-cc66886e6496",
+      "name": "After Audit Cached Business Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1800
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('After Audit Cached Validate').last().json}];"
+      }
+    },
+    {
+      "id": "60583021-0923-53e7-94e6-8872ef696d90",
+      "name": "Audit Cached Match Decide",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        1800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('After Audit Cached Business Check').last().json.request_id,invoice_id:$('After Audit Cached Business Check').last().json.decision?.invoice_id || $('After Audit Cached Business Check').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Cached Match Decide:'+String($runIndex),stage:\"MATCH_DECIDE\",action:($('After Audit Cached Business Check').last().json.skipped ? 'SKIPPED_CACHED' : ($('After Audit Cached Business Check').last().json.route === 'retry' ? 'RETRY_SCHEDULED' : ($('After Audit Cached Business Check').last().json.route === 'poll' ? 'PROCESSING' : ($('After Audit Cached Business Check').last().json.route === 'error' ? 'FAILED' : 'COMPLETED')))),user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('After Audit Cached Business Check').last().json.file_hash||null},after_json:{route:$('After Audit Cached Business Check').last().json.route,http_status:$('After Audit Cached Business Check').last().json.http_status,status:$('After Audit Cached Business Check').last().json.decision?.status,revision:$('After Audit Cached Business Check').last().json.decision?.revision,attempt:$('After Audit Cached Business Check').last().json.extract_attempt||0,polls:$('After Audit Cached Business Check').last().json.polls||0,wait_seconds:$('After Audit Cached Business Check').last().json.wait_seconds,changed_fields:Object.keys($('After Audit Cached Business Check').last().json.review?.corrections||{}),review_action:$('After Audit Cached Business Check').last().json.review?.action,error:$('After Audit Cached Business Check').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d1df909f-2d68-5723-bf96-63a3351d265a",
+      "name": "After Audit Cached Match Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1800
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('After Audit Cached Business Check').last().json}];"
+      }
+    },
+    {
+      "id": "c11bcc42-848d-5b6c-8d3b-0a48d08ab6c0",
+      "name": "Wait Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        1800
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.wait_seconds }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "4c0f8448-8fc4-52db-b13f-fb46b3683227",
+      "name": "Audit Poll",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        1800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Route Hash').last().json.request_id,invoice_id:$('Route Hash').last().json.decision?.invoice_id || $('Route Hash').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Poll:'+String($runIndex),stage:\"POLL\",action:\"WAIT\",user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Route Hash').last().json.file_hash||null},after_json:{route:$('Route Hash').last().json.route,http_status:$('Route Hash').last().json.http_status,status:$('Route Hash').last().json.decision?.status,revision:$('Route Hash').last().json.decision?.revision,attempt:$('Route Hash').last().json.extract_attempt||0,polls:$('Route Hash').last().json.polls||0,wait_seconds:$('Route Hash').last().json.wait_seconds,changed_fields:Object.keys($('Route Hash').last().json.review?.corrections||{}),review_action:$('Route Hash').last().json.review?.action,error:$('Route Hash').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c62fbe33-1bcc-52fa-a143-1201d44a5f29",
+      "name": "After Audit Poll",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        1800
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Route Hash').last().json}];"
+      }
+    },
+    {
+      "id": "1937d1c5-9c88-502e-96de-843c96911ebf",
+      "name": "Wait Extraction Backoff",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        1800
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.wait_seconds }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "1a90559f-23b1-5ec7-a662-b440341989cf",
+      "name": "Extraction Wait State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        1800
+      ],
+      "parameters": {
+        "jsCode": "return $input.all();"
+      }
+    },
+    {
+      "id": "e8434ea4-24b5-50b6-9246-118e9375911b",
+      "name": "Audit Extraction Wait",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        1800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://fastapi:8000/audit-log",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Execution-ID",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({request_id:$('Extraction Wait State').last().json.request_id,invoice_id:$('Extraction Wait State').last().json.decision?.invoice_id || $('Extraction Wait State').last().json.decision?.existing_invoice_id || null,event_id:String($execution.id)+':Audit Extraction Wait:'+String($runIndex),stage:\"EXTRACT_WAIT\",action:\"WAIT\",user_id:'n8n:'+String($execution.id),before_json:{file_hash:$('Extraction Wait State').last().json.file_hash||null},after_json:{route:$('Extraction Wait State').last().json.route,http_status:$('Extraction Wait State').last().json.http_status,status:$('Extraction Wait State').last().json.decision?.status,revision:$('Extraction Wait State').last().json.decision?.revision,attempt:$('Extraction Wait State').last().json.extract_attempt||0,polls:$('Extraction Wait State').last().json.polls||0,wait_seconds:$('Extraction Wait State').last().json.wait_seconds,changed_fields:Object.keys($('Extraction Wait State').last().json.review?.corrections||{}),review_action:$('Extraction Wait State').last().json.review?.action,error:$('Extraction Wait State').last().json.error||null} })) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "invoiceWorkflowApi",
+          "name": "Invoice Workflow API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "97fb116c-0c27-584c-afa1-c46371b895ae",
+      "name": "After Audit Extraction Wait",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        2100
+      ],
+      "parameters": {
+        "jsCode": "const r=$input.first().json;if(r.error || Number(r.statusCode||200)>=400) throw new Error('Audit persistence failed: '+String(r.statusCode||0)+' '+String(r.body?.error?.code||r.error?.message||r.error||'unknown'));return [{json:$('Extraction Wait State').last().json}];"
+      }
+    }
+  ],
+  "connections": {
+    "Upload Webhook": {
+      "main": [
+        [
+          {
+            "node": "Initialize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize": {
+      "main": [
+        [
+          {
+            "node": "Valid Request ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Validation State": {
+      "main": [
+        [
+          {
+            "node": "File Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Validation": {
+      "main": [
+        [
+          {
+            "node": "Route File Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Webhook": {
+      "main": [
+        [
+          {
+            "node": "After Audit Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Request ID": {
+      "main": [
+        [
+          {
+            "node": "Audit Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Webhook": {
+      "main": [
+        [
+          {
+            "node": "File Validation State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash State": {
+      "main": [
+        [
+          {
+            "node": "Hash Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Route Hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route File Validation": {
+      "main": [
+        [
+          {
+            "node": "Audit File Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit File Validation": {
+      "main": [
+        [
+          {
+            "node": "After Audit File Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit File Validation": {
+      "main": [
+        [
+          {
+            "node": "File Validation Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Validation Result": {
+      "main": [
+        [
+          {
+            "node": "Hash State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Hash": {
+      "main": [
+        [
+          {
+            "node": "Audit Hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Hash": {
+      "main": [
+        [
+          {
+            "node": "After Audit Hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Hash": {
+      "main": [
+        [
+          {
+            "node": "Hash Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract State": {
+      "main": [
+        [
+          {
+            "node": "Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract": {
+      "main": [
+        [
+          {
+            "node": "Route Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Extract": {
+      "main": [
+        [
+          {
+            "node": "Audit Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Extract": {
+      "main": [
+        [
+          {
+            "node": "After Audit Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Extract": {
+      "main": [
+        [
+          {
+            "node": "Extract Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash Result": {
+      "main": [
+        [
+          {
+            "node": "Extract State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resume Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cached Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Audit Poll",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Extraction": {
+      "main": [
+        [
+          {
+            "node": "Audit Resumed Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Resumed Extract": {
+      "main": [
+        [
+          {
+            "node": "After Audit Resumed Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate State": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Route Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Result": {
+      "main": [
+        [
+          {
+            "node": "Validate State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraction Wait State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraction Wait State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hash State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Resumed Extract": {
+      "main": [
+        [
+          {
+            "node": "Validate State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business Duplicate Check State": {
+      "main": [
+        [
+          {
+            "node": "Business Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Route Business Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Validate": {
+      "main": [
+        [
+          {
+            "node": "Audit Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Validate": {
+      "main": [
+        [
+          {
+            "node": "After Audit Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Validate": {
+      "main": [
+        [
+          {
+            "node": "Validate Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Result": {
+      "main": [
+        [
+          {
+            "node": "Business Duplicate Check State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Decide State": {
+      "main": [
+        [
+          {
+            "node": "Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Decide": {
+      "main": [
+        [
+          {
+            "node": "Route Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Business Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Audit Business Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Business Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "After Audit Business Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Business Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Business Duplicate Check Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business Duplicate Check Result": {
+      "main": [
+        [
+          {
+            "node": "Match Decide State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Branch Decision": {
+      "main": [
+        [
+          {
+            "node": "Decision Branch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Committed Result State": {
+      "main": [
+        [
+          {
+            "node": "Store Committed Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Committed Result": {
+      "main": [
+        [
+          {
+            "node": "Route Store Committed Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision Branch": {
+      "main": [
+        [
+          {
+            "node": "Approved State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Human Review Queue State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved State": {
+      "main": [
+        [
+          {
+            "node": "Audit Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Approved": {
+      "main": [
+        [
+          {
+            "node": "After Audit Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Approved": {
+      "main": [
+        [
+          {
+            "node": "Store Committed Result State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Review Queue State": {
+      "main": [
+        [
+          {
+            "node": "Audit Human Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Human Review Queue": {
+      "main": [
+        [
+          {
+            "node": "After Audit Human Review Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Human Review Queue": {
+      "main": [
+        [
+          {
+            "node": "Store Committed Result State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejected State": {
+      "main": [
+        [
+          {
+            "node": "Audit Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Rejected": {
+      "main": [
+        [
+          {
+            "node": "After Audit Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Rejected": {
+      "main": [
+        [
+          {
+            "node": "Store Committed Result State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify State": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify": {
+      "main": [
+        [
+          {
+            "node": "Route Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Store Committed Result": {
+      "main": [
+        [
+          {
+            "node": "Audit Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Store": {
+      "main": [
+        [
+          {
+            "node": "After Audit Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Store": {
+      "main": [
+        [
+          {
+            "node": "Store Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Result": {
+      "main": [
+        [
+          {
+            "node": "Notify State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Notify": {
+      "main": [
+        [
+          {
+            "node": "Audit Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Notify": {
+      "main": [
+        [
+          {
+            "node": "After Audit Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Notify": {
+      "main": [
+        [
+          {
+            "node": "Notify Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Match Decide": {
+      "main": [
+        [
+          {
+            "node": "Audit Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Match Decide": {
+      "main": [
+        [
+          {
+            "node": "After Audit Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Match Decide": {
+      "main": [
+        [
+          {
+            "node": "Match Decide Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Decide Result": {
+      "main": [
+        [
+          {
+            "node": "Branch Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cached Decision": {
+      "main": [
+        [
+          {
+            "node": "Audit Cached Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Cached Extract": {
+      "main": [
+        [
+          {
+            "node": "After Audit Cached Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Cached Extract": {
+      "main": [
+        [
+          {
+            "node": "Audit Cached Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Cached Validate": {
+      "main": [
+        [
+          {
+            "node": "After Audit Cached Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Cached Validate": {
+      "main": [
+        [
+          {
+            "node": "Audit Cached Business Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Cached Business Check": {
+      "main": [
+        [
+          {
+            "node": "After Audit Cached Business Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Cached Business Check": {
+      "main": [
+        [
+          {
+            "node": "Audit Cached Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Cached Match Decide": {
+      "main": [
+        [
+          {
+            "node": "After Audit Cached Match Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Cached Match Decide": {
+      "main": [
+        [
+          {
+            "node": "Branch Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Poll": {
+      "main": [
+        [
+          {
+            "node": "After Audit Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Poll": {
+      "main": [
+        [
+          {
+            "node": "Wait Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Processing": {
+      "main": [
+        [
+          {
+            "node": "Hash State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraction Wait State": {
+      "main": [
+        [
+          {
+            "node": "Audit Extraction Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Extraction Wait": {
+      "main": [
+        [
+          {
+            "node": "After Audit Extraction Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "After Audit Extraction Wait": {
+      "main": [
+        [
+          {
+            "node": "Wait Extraction Backoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Extraction Backoff": {
+      "main": [
+        [
+          {
+            "node": "Hash State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 600,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}

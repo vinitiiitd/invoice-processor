@@ -78,6 +78,38 @@ def result_for(request_id,status,revision=1,**kwargs):
         requires_review=not approved,business_validation_passed=approved,escalation_path=escalation,**kwargs)
 
 
+async def _record_exact_duplicate(session, row, extraction, review, existing, conflicts, revision, preview):
+    result = result_for(
+        row.request_id,
+        Decision.REJECTED_DUPLICATE,
+        revision if preview else 1,
+        existing_invoice_id=existing.id,
+        conflicts=conflicts,
+        reasoning=[{
+            'code': 'DUPLICATE_CHECK',
+            'existing_invoice_id': str(existing.id),
+            'existing_request_id': str(existing.request_id),
+            'existing_created_at': existing.created_at.isoformat() if existing.created_at else None,
+        }],
+    )
+    if preview:
+        return result
+    for conflict in conflicts:
+        session.add(DuplicateConflict(
+            request_id=row.request_id,
+            existing_invoice_id=existing.id,
+            conflict_type=conflict['code'],
+            conflict_detail=conflict,
+        ))
+    row.invoice_id = existing.id
+    await session.execute(update(AuditLog).where(
+        AuditLog.request_id == row.request_id,
+        AuditLog.invoice_id.is_(None),
+    ).values(invoice_id=existing.id))
+    _save_result(row, result, extraction, review)
+    return result
+
+
 async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='api-reviewer', *, preview=None):
     fields = extraction.fields
     vendors,pos = reference_data()
@@ -118,6 +150,17 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
     structurally_valid = structurally_valid and all(
         value >= 0 for value in (effective_subtotal, effective_tax, fields.total) if value is not None)
     structurally_valid = structurally_valid and bool(normalize(fields.invoice_number or ''))
+    if not preview:
+        await advisory_lock(session,'file:'+row.file_hash)
+    if not invoice:
+        existing_by_hash = await session.scalar(
+            select(Invoice).where(Invoice.file_hash == row.file_hash).order_by(Invoice.created_at, Invoice.id).limit(1)
+        )
+        if existing_by_hash is not None:
+            return await _record_exact_duplicate(
+                session, row, extraction, review, existing_by_hash,
+                [{'code': 'EXACT_FILE', 'file_hash': row.file_hash}], revision, preview,
+            )
     if not structurally_valid or vendor is None:
         if invoice:
             raise DecisionError('INVALID_CORRECTION','Correction cannot remove required fields or vendor mapping.',422)
@@ -146,7 +189,6 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
     vendor_id = UUID(vendor['vendor_id'])
     # Request -> file hash -> sorted business keys -> invoice -> sorted PO rows/lines.
     if not preview:
-        await advisory_lock(session,'file:'+row.file_hash)
         keys = [f'business:{vendor_id}:{normalize(fields.invoice_number)}']
         if invoice:
             keys.append(f'business:{invoice.vendor_id}:{normalize(invoice.invoice_number)}')
@@ -159,24 +201,9 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
         if review:
             raise DecisionError('DUPLICATE_CORRECTION','Corrected fields collide with another invoice.',409,
                                 {'existing_invoice_id':str(duplicate.existing.id),'conflicts':duplicate.conflicts})
-        result = result_for(row.request_id,Decision.REJECTED_DUPLICATE, revision if preview else 1,
-            existing_invoice_id=duplicate.existing.id,conflicts=duplicate.conflicts,
-            reasoning=[{
-                'code':'DUPLICATE_CHECK',
-                'existing_invoice_id':str(duplicate.existing.id),
-                'existing_request_id':str(duplicate.existing.request_id),
-                'existing_created_at':duplicate.existing.created_at.isoformat() if duplicate.existing.created_at else None,
-            }])
-        if preview:
-            return result
-        for conflict in duplicate.conflicts:
-            session.add(DuplicateConflict(request_id=row.request_id,existing_invoice_id=duplicate.existing.id,
-                                          conflict_type=conflict['code'],conflict_detail=conflict))
-        row.invoice_id = duplicate.existing.id
-        await session.execute(update(AuditLog).where(AuditLog.request_id==row.request_id,
-            AuditLog.invoice_id.is_(None)).values(invoice_id=duplicate.existing.id))
-        _save_result(row,result,extraction,review)
-        return result
+        return await _record_exact_duplicate(
+            session, row, extraction, review, duplicate.existing, duplicate.conflicts, revision, preview,
+        )
     if duplicate.existing and duplicate.is_near:
         if review and review.action == 'approve':
             reasoning.append({

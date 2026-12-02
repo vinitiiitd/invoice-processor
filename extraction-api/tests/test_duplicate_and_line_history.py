@@ -58,3 +58,23 @@ def test_partial_overlap_with_already_settled_item_vs_reordered_item(decision_db
         assert exceeded[0]['already_invoiced_qty'] == '10.0000'
 
     run(check())
+
+
+@pytest.mark.postgres
+def test_exact_file_hash_duplicate_catches_reupload_even_if_reextraction_misses_fields(decision_db):
+    async def check():
+        first = await synthetic_extraction('HASH-FIRST', po='PO-2026-002', quantity=10, unit_price='100.00')
+        r1 = await ingest(decision_db, first)
+        assert r1.status == 'APPROVED'
+
+        # Re-upload the exact same file_hash, simulating incomplete extraction (vendor/number missing).
+        reupload = first.model_copy(deep=True)
+        from uuid import uuid4
+        reupload.request_id = uuid4()
+        reupload.fields.vendor_name = None
+        reupload.fields.invoice_number = None
+        r2 = await ingest(decision_db, reupload)
+        assert r2.status == 'REJECTED_DUPLICATE'
+        assert r2.existing_invoice_id == r1.invoice_id
+
+    run(check())

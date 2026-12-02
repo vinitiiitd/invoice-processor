@@ -2,6 +2,8 @@
   {
     "vendor_id": "8ccc21ae-4638-5b09-a7fe-f0fef9562901",
     "vendor_name": "Acme Corporation",
+    "tax_id": "29AABCA1234F1Z5",
+    "bank_account": "****4321",
     "aliases": [
       "Acme Corp",
       "Acme Corp.",

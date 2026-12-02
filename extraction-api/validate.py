@@ -2,6 +2,7 @@
 from datetime import date
 from decimal import Decimal
 from difflib import SequenceMatcher
+import os
 import re
 
 from models import InvoiceFields, Issue, ValidationResult
@@ -84,10 +85,13 @@ def arithmetic_consistent(fields: InvoiceFields) -> bool:
                     + (fields.shipping or Decimal(0)) + effective_tax - fields.total) <= Decimal('0.01'))
 
 
-def validate_invoice(fields: InvoiceFields, vendors: list[dict], today=None):
+def validate_invoice(fields: InvoiceFields, vendors: list[dict], today=None, expected_buyer=None):
     issues = []
     def add(code, field, message):
         issues.append(Issue(code=code, field=field, message=message))
+    buyer_target = expected_buyer if expected_buyer is not None else os.getenv('EXPECTED_BUYER_NAME')
+    if buyer_target and fields.customer_name and normalize_name(fields.customer_name) != normalize_name(buyer_target):
+        add('WRONG_BUYER', 'customer_name', f'Invoice buyer does not match {buyer_target}.')
     effective_subtotal, effective_tax = effective_amounts(fields)
     for key in REQUIRED:
         if key == 'subtotal':
@@ -107,6 +111,13 @@ def validate_invoice(fields: InvoiceFields, vendors: list[dict], today=None):
     resolved_vendor, _, _ = resolve_vendor(fields.vendor_name, vendors)
     if fields.vendor_name and resolved_vendor is None:
         add('UNKNOWN_VENDOR','vendor_name','Vendor requires allowlist review.')
+    if resolved_vendor is not None:
+        expected_tax_id = resolved_vendor.get('tax_id')
+        if fields.vendor_tax_id and expected_tax_id and normalize_name(fields.vendor_tax_id) != normalize_name(expected_tax_id):
+            add('TAX_ID_MISMATCH', 'vendor_tax_id', 'Vendor GSTIN / Tax ID does not match allowlisted supplier record.')
+        expected_bank = resolved_vendor.get('bank_account')
+        if fields.bank_account and expected_bank and normalize_name(fields.bank_account)[-4:] != normalize_name(expected_bank)[-4:]:
+            add('BANK_DETAILS_CHANGED', 'bank_account', 'Bank account differs from allowlisted supplier record; manual verification required.')
     for key in ('subtotal','tax','total','discount','shipping'):
         if getattr(fields,key) is not None and getattr(fields,key) < 0:
             add('NEGATIVE_AMOUNT',key,'Amount must be nonnegative.')

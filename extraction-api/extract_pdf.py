@@ -89,6 +89,19 @@ def parse_text(text):
         if match:
             fields['vendor_name'] = match[1]
             break
+    for row in rows:
+        if 'customer_name' not in fields:
+            m = re.match(r'^(?:Bill\s*To|Buyer|Customer)\s*:\s*(.+)', row, re.I)
+            if m:
+                fields['customer_name'] = m[1]
+        if 'vendor_tax_id' not in fields:
+            m = re.match(r'^(?:GSTIN|Tax\s*ID|VAT\s*(?:ID|No\.?)|TIN)\s*:\s*([A-Z0-9-]+)', row, re.I)
+            if m:
+                fields['vendor_tax_id'] = m[1]
+        if 'bank_account' not in fields:
+            m = re.match(r'^(?:Bank\s*(?:Account|Acct)|IBAN|Account\s*(?:No\.?|Number))\s*:\s*([A-Z0-9*-]+)', row, re.I)
+            if m:
+                fields['bank_account'] = m[1]
     if 'vendor_name' not in fields:
         for index,row in enumerate(rows[:-1]):
             if re.match(r'^(?:INVOICE|TAX\s+INVOICE|BILL)(?:\s+(?:ORIGINAL|REISSUED COPY))?$',row,re.I):

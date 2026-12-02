@@ -26,6 +26,8 @@ class LineItem(Model):
 
 class InvoiceFields(Model):
     vendor_name: str | None = Field(default=None, max_length=200)
+    vendor_tax_id: str | None = Field(default=None, max_length=64)
+    bank_account: str | None = Field(default=None, max_length=64)
     customer_name: str | None = Field(default=None, max_length=200)
     invoice_number: str | None = Field(default=None, max_length=100)
     invoice_date: date | None = None

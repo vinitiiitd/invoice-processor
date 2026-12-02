@@ -75,7 +75,7 @@
       "filename": "inv_unknown_vendor_10.pdf",
       "pipeline": "pdfplumber_only",
       "method": "pdfplumber",
-      "confidence": 0.625,
+      "confidence": 0.628,
       "fallback_status": "not_needed"
     },
     {

@@ -185,7 +185,7 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
         candidate = Invoice(id=invoice.id if invoice else uuid4(),vendor_id=vendor_id)
         status,allocations,matching = await match_and_post(
             session,candidate,fields,validation,extraction.extraction_confidence,preview=preview,
-            review_reasons=vendor_review + near_duplicate_reasons)
+            review_reasons=vendor_review + near_duplicate_reasons, vendor_policy=vendor)
         return result_for(row.request_id,status,revision,invoice_id=invoice.id if invoice else None,
                           allocations=allocations,reasoning=reasoning+matching)
     before = ((row.response_json.get('current_extraction') or row.response_json['extraction'])['fields']
@@ -209,7 +209,7 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
     await session.flush()
     status,allocations,matching = await match_and_post(session,invoice,fields,validation,
         extraction.extraction_confidence,review.action if review else 'revalidate',
-        review_reasons=vendor_review + near_duplicate_reasons)
+        review_reasons=vendor_review + near_duplicate_reasons, vendor_policy=vendor)
     reasoning.extend(matching)
     result = result_for(row.request_id,status,revision,invoice_id=invoice.id,allocations=allocations,reasoning=reasoning)
     invoice.status = status.value

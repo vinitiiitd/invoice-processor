@@ -1,4 +1,4 @@
-import type {Invoice,InvoiceList,Stats,Audit,RunStatus,ReviewData,ReviewSubmission,Decision,Fields,ReplayScenario,ReplayResult,ExceptionBrief,PurchaseOrderItem,AllowlistedVendor} from './types';
+import type {Invoice,InvoiceList,Stats,Audit,RunStatus,ReviewData,ReviewSubmission,Decision,Fields,ReplayScenario,ReplayResult,ExceptionBrief,PurchaseOrderItem,AllowlistedVendor,POImportResult} from './types';
 export class ApiError extends Error {constructor(message:string,public status:number,public body:unknown){super(message)}}
 export async function api<T>(path:string,options:RequestInit={}):Promise<T>{
  const response=await fetch('/api/'+path,{...options,headers:{'Content-Type':'application/json',...options.headers}});
@@ -15,6 +15,7 @@ export const getReview=(id:string)=>api<ReviewData>('review/'+id);
 export const submitReview=(payload:ReviewSubmission)=>api<Decision>('review',{method:'POST',body:JSON.stringify(payload)});
 export const getStats=()=>api<Stats>('stats');
 export const getPurchaseOrders=()=>api<{items:PurchaseOrderItem[]}>('purchase-orders');
+export const importPurchaseOrders=(csvText:string)=>api<POImportResult>('purchase-orders/import',{method:'POST',body:JSON.stringify({csv_text:csvText})});
 export const getVendors=()=>api<{items:AllowlistedVendor[]}>('vendors');
 export const getRunStatus=(id:string)=>api<RunStatus>('workflow/status/'+id);
 export const replayDecision=(scenario:ReplayScenario)=>api<ReplayResult>('replay',{method:'POST',body:JSON.stringify(scenario)});

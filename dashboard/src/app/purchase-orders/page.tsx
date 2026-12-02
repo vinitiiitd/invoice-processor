@@ -1,16 +1,25 @@
 'use client';
 
 import Link from 'next/link';
-import {Fragment, useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
-import {ClipboardList, ChevronDown, ChevronRight, ShieldCheck} from 'lucide-react';
-import {getPurchaseOrders, getVendors, label, money} from '@/lib/api';
+import {Fragment, useState, type FormEvent} from 'react';
+import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {ClipboardList, ChevronDown, ChevronRight, ShieldCheck, Upload} from 'lucide-react';
+import {getPurchaseOrders, getVendors, importPurchaseOrders, label, money} from '@/lib/api';
+import type {POImportResult} from '@/lib/types';
 import {Empty, ErrorBox, Loading} from '@/components/Shared';
 
+const SAMPLE_CSV = `po_number,vendor_name,currency,amount_authorized,line_num,description,qty_ordered,unit_price
+PO-2026-101,Acme Corporation,USD,2500.00,1,Cloud Compute Cluster,10,250.00`;
+
 export default function PurchaseOrdersPage() {
+  const queryClient = useQueryClient();
   const posQuery = useQuery({queryKey: ['purchase-orders'], queryFn: getPurchaseOrders});
   const vendorsQuery = useQuery({queryKey: ['vendors'], queryFn: getVendors});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [csvText, setCsvText] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<unknown>();
+  const [importResult, setImportResult] = useState<POImportResult | null>(null);
   const items = posQuery.data?.items || [];
   const vendors = vendorsQuery.data?.items || [];
   const partialCount = items.filter(po => po.status === 'PARTIALLY_INVOICED').length;
@@ -19,6 +28,25 @@ export default function PurchaseOrdersPage() {
 
   function toggle(id: string) {
     setExpanded(prev => ({...prev, [id]: !prev[id]}));
+  }
+
+  async function submitCsv(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!csvText.trim()) return;
+    setImporting(true);
+    setImportError(undefined);
+    try {
+      const result = await importPurchaseOrders(csvText);
+      setImportResult(result);
+      queryClient.invalidateQueries({queryKey: ['purchase-orders']});
+      queryClient.invalidateQueries({queryKey: ['review-queue']});
+      queryClient.invalidateQueries({queryKey: ['history']});
+      queryClient.invalidateQueries({queryKey: ['stats']});
+    } catch (err) {
+      setImportError(err);
+    } finally {
+      setImporting(false);
+    }
   }
 
   return (
@@ -78,6 +106,12 @@ export default function PurchaseOrdersPage() {
             {vendors.map(vendor => (
               <div className="vendor-chip" key={vendor.vendor_id}>
                 <strong>{vendor.vendor_name}</strong>
+                <small>
+                  Status: {vendor.status || 'Approved'} ·{' '}
+                  {vendor.po_mandatory === false
+                    ? `Non-PO allowed (${vendor.expense_category || 'Utility'} up to ${vendor.max_non_po_amount || '0'})`
+                    : 'PO mandatory'}
+                </small>
                 <small>ID: <code>{vendor.vendor_id}</code></small>
                 {vendor.aliases && vendor.aliases.length > 0 && (
                   <small>Aliases: {vendor.aliases.join(', ')}</small>
@@ -86,6 +120,50 @@ export default function PurchaseOrdersPage() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="panel" style={{marginBottom: 24}}>
+        <div className="panel-heading">
+          <div>
+            <h2>Import POs (CSV) &amp; auto-reprocess queue</h2>
+            <p>Add new purchase orders from CSV and automatically re-evaluate waiting NEEDS_REVIEW invoices.</p>
+          </div>
+          <button type="button" className="button secondary" onClick={() => setCsvText(SAMPLE_CSV)}>
+            Load sample CSV
+          </button>
+        </div>
+        <form onSubmit={submitCsv} style={{padding: '0 27px 24px'}}>
+          <textarea
+            rows={4}
+            aria-label="Purchase orders CSV"
+            placeholder="po_number,vendor_name,currency,amount_authorized,line_num,description,qty_ordered,unit_price"
+            value={csvText}
+            onChange={e => setCsvText(e.target.value)}
+            disabled={importing}
+          />
+          <div className="review-actions" style={{marginTop: 12}}>
+            <button className="button" disabled={importing || !csvText.trim()}>
+              <Upload size={15}/> {importing ? 'Importing…' : 'Import POs & Reprocess Queue'}
+            </button>
+          </div>
+          {!!importError && <ErrorBox error={importError}/>}
+          {importResult && (
+            <div style={{marginTop: 12, fontSize: 13}}>
+              <strong>Imported:</strong> {importResult.imported_pos.join(', ') || 'None'} ·{' '}
+              <strong>Skipped existing:</strong> {importResult.skipped_pos.join(', ') || 'None'} ·{' '}
+              <strong>Auto-reprocessed:</strong> {importResult.reprocessed.length}
+              {importResult.reprocessed.length > 0 && (
+                <ul style={{marginTop: 6}}>
+                  {importResult.reprocessed.map(item => (
+                    <li key={item.request_id}>
+                      <Link className="table-link mono" href={`/invoice/${item.request_id}`}>{item.request_id}</Link>: {item.previous_status} → {item.new_status}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </form>
       </section>
 
       <section className="panel">

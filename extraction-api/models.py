@@ -201,3 +201,7 @@ class ExceptionBriefUpdate(Model):
     owner: Literal['AP', 'Receiving', 'Buyer']
     next_action: str = Field(min_length=1, max_length=500, pattern=r'\S')
     due_date: date | None = None
+
+
+class POImportRequest(Model):
+    csv_text: str = Field(min_length=1, max_length=2_000_000)

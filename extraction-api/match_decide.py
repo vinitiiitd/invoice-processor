@@ -72,8 +72,29 @@ async def resolve_lines(db,fields,vendor_id):
         exact = [po for po in pos if po.po_number == reference]
         po = exact[0] if exact else unique_best(reference,pos,lambda p:p.po_number,0.93,0.03)
         if po is None:
-            flags.append('PO_NOT_FOUND_OR_AMBIGUOUS')
-            reasoning.append({'code':'PO_NOT_FOUND_OR_AMBIGUOUS','reference':reference})
+            cross_po = await db.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == reference))
+            if cross_po is not None and cross_po.vendor_id != vendor_id:
+                flags.append('PO_VENDOR_MISMATCH')
+                reasoning.append({
+                    'code': 'PO_VENDOR_MISMATCH',
+                    'reference': reference,
+                    'po_number': cross_po.po_number,
+                    'registered_vendor': cross_po.vendor_name,
+                    'message': f'PO {cross_po.po_number} belongs to {cross_po.vendor_name}, not the invoice vendor.',
+                })
+            elif cross_po is not None and cross_po.currency != fields.currency:
+                flags.append('PO_CURRENCY_MISMATCH')
+                reasoning.append({
+                    'code': 'PO_CURRENCY_MISMATCH',
+                    'reference': reference,
+                    'po_number': cross_po.po_number,
+                    'po_currency': cross_po.currency,
+                    'invoice_currency': fields.currency,
+                    'message': f'PO {cross_po.po_number} is in {cross_po.currency}, not {fields.currency}.',
+                })
+            else:
+                flags.append('PO_NOT_FOUND_OR_AMBIGUOUS')
+                reasoning.append({'code':'PO_NOT_FOUND_OR_AMBIGUOUS','reference':reference})
         else:
             selected[reference] = po
             reasoning.append({'code':'PO_EXACT_MATCH' if exact else 'PO_FUZZY_MATCH',
@@ -141,7 +162,7 @@ def policy_for(deviation,policies):
 
 
 async def match_and_post(db,invoice,fields,validation,confidence,review_action='revalidate', *, preview=None,
-                         review_reasons=()):
+                         review_reasons=(), vendor_policy=None):
     old = list((await db.scalars(select(InvoicePOAllocation).where(
         InvoicePOAllocation.invoice_id == invoice.id))).all())
     old_amounts = {allocation.po_id:allocation.amount for allocation in old}
@@ -273,9 +294,34 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
             })
         else:
             status = max(status, Decision.APPROVED_WITH_NOTES, key=SEVERITY.__getitem__)
+    non_po_approved = False
+    references = list(dict.fromkeys(fields.po_references + [l.po_number for l in fields.line_items if l.po_number]))
+    if (not references and not assignments and vendor_policy
+            and vendor_policy.get('po_mandatory') is False):
+        flags = [f for f in flags if f not in {'LINE_NOT_IN_PO_OR_AMBIGUOUS', 'UNALLOCATED_LINES'}]
+        reasoning = [r for r in reasoning if r.get('code') not in {'LINE_NOT_IN_PO_OR_AMBIGUOUS'}]
+        max_non_po = D(str(vendor_policy.get('max_non_po_amount', '0')))
+        category = vendor_policy.get('expense_category', 'Utility / Service')
+        if validation.passed and fields.total <= max_non_po:
+            non_po_approved = True
+            status = max(status, Decision.APPROVED_WITH_NOTES, key=SEVERITY.__getitem__)
+            reasoning.append({
+                'code': 'NON_PO_EXPENSE_ALLOWED',
+                'expense_category': category,
+                'max_non_po_amount': str(max_non_po),
+                'message': f'Approved under {category} non-PO expense policy (limit {max_non_po}).',
+            })
+        else:
+            flags.append('NON_PO_APPROVAL_REQUIRED')
+            reasoning.append({
+                'code': 'NON_PO_APPROVAL_REQUIRED',
+                'expense_category': category,
+                'max_non_po_amount': str(max_non_po),
+                'message': f'Non-PO {category} invoice exceeds limit ({max_non_po}) and requires manager approval.',
+            })
     if not validation.passed:
         status = Decision.REJECTED
-    elif flags or not proposed or confidence < 0.75:
+    elif flags or (not proposed and not non_po_approved) or confidence < 0.75:
         status = max(status,Decision.NEEDS_REVIEW,key=SEVERITY.__getitem__)
     if confidence < 0.75:
         reasoning.append({'code':'LOW_EXTRACTION_CONFIDENCE','confidence':confidence})

@@ -37,4 +37,5 @@ export interface PurchaseOrderItem {
   amount_authorized:string;amount_invoiced_to_date:string;remaining_amount:string;utilization_pct:number;tolerance_pct:string;
   line_items:POLineItemView[];receipts:POReceiptView[];allocations:POAllocationView[];
 }
-export interface AllowlistedVendor {vendor_id:string;vendor_name:string;aliases?:string[]}
+export interface AllowlistedVendor {vendor_id:string;vendor_name:string;status?:string;po_mandatory?:boolean;expense_category?:string;max_non_po_amount?:string;aliases?:string[]}
+export interface POImportResult {imported_pos:string[];skipped_pos:string[];reprocessed:{request_id:string;previous_status:string;new_status:string}[]}

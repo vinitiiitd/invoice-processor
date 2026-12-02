@@ -1,7 +1,9 @@
 """Authenticated dashboard read models. Workflow audit events are the source of live status."""
+import csv
 from datetime import date, datetime, time, timezone
-from decimal import Decimal
-from uuid import UUID
+from decimal import Decimal, InvalidOperation
+import io
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Numeric, cast, func, select
@@ -9,8 +11,9 @@ from sqlalchemy import Numeric, cast, func, select
 from config import reference_data
 from database import (AuditLog, DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation,
                       InvoiceRequest, POLineItem, PurchaseOrder, get_db, transaction)
-from decision_service import replay_decision
-from models import ExceptionBriefUpdate, ReplayRequest
+from decision_service import replay_decision, revalidate_request
+from models import DecisionRevalidateRequest, ExceptionBriefUpdate, InvoiceFields, POImportRequest, ReplayRequest
+from validate import resolve_vendor
 from workflow_api import current_exception_brief, require_workflow_token
 
 router = APIRouter(dependencies=[Depends(require_workflow_token)])
@@ -171,6 +174,116 @@ async def purchase_orders(db=Depends(get_db)):
 async def vendors():
     allowlist, _ = reference_data()
     return {'items': allowlist}
+
+
+@router.post('/dashboard/purchase-orders/import')
+async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
+    reader = csv.DictReader(io.StringIO(payload.csv_text.strip()))
+    required_cols = {'po_number', 'vendor_name', 'currency', 'amount_authorized',
+                     'line_num', 'description', 'qty_ordered', 'unit_price'}
+    if not reader.fieldnames or not required_cols <= {f.strip() for f in reader.fieldnames}:
+        raise DecisionError('INVALID_PO_CSV', f'CSV must include columns: {", ".join(sorted(required_cols))}.', 422)
+    vendors_list, _ = reference_data()
+    grouped = {}
+    for idx, raw in enumerate(reader, 2):
+        row = {k.strip(): (v or '').strip() for k, v in raw.items() if k}
+        po_number = row.get('po_number', '')
+        vendor_name = row.get('vendor_name', '')
+        currency = row.get('currency', '').upper()
+        if not po_number or not vendor_name or len(currency) != 3:
+            raise DecisionError('INVALID_PO_CSV', f'Row {idx}: po_number, vendor_name, and 3-letter currency are required.', 422)
+        vendor, _, _ = resolve_vendor(vendor_name, vendors_list)
+        if vendor is None:
+            raise DecisionError('UNKNOWN_VENDOR_IN_CSV', f'Row {idx}: vendor "{vendor_name}" is not in the allowlist.', 422)
+        try:
+            authorized = Decimal(row['amount_authorized'])
+            line_num = int(row['line_num'])
+            qty = Decimal(row['qty_ordered'])
+            price = Decimal(row['unit_price'])
+        except (InvalidOperation, ValueError, KeyError) as error:
+            raise DecisionError('INVALID_PO_CSV', f'Row {idx}: invalid numeric value.', 422) from error
+        if authorized <= 0 or line_num <= 0 or qty <= 0 or price < 0 or not row.get('description'):
+            raise DecisionError('INVALID_PO_CSV', f'Row {idx}: amounts/quantities must be positive and description non-empty.', 422)
+        entry = grouped.setdefault(po_number, {
+            'po_number': po_number,
+            'vendor_id': UUID(vendor['vendor_id']),
+            'vendor_name': vendor['vendor_name'],
+            'currency': currency,
+            'amount_authorized': authorized,
+            'lines': [],
+        })
+        entry['lines'].append({
+            'line_num': line_num,
+            'description': row['description'],
+            'qty_ordered': qty,
+            'unit_price': price,
+        })
+    if not grouped:
+        raise DecisionError('INVALID_PO_CSV', 'CSV contains no purchase order rows.', 422)
+
+    async def save(session):
+        existing = set((await session.scalars(
+            select(PurchaseOrder.po_number).where(PurchaseOrder.po_number.in_(list(grouped)))
+        )).all())
+        imported, skipped = [], []
+        for po_number, data in grouped.items():
+            if po_number in existing:
+                skipped.append(po_number)
+                continue
+            po = PurchaseOrder(
+                id=uuid4(),
+                po_number=po_number,
+                vendor_id=data['vendor_id'],
+                vendor_name=data['vendor_name'],
+                currency=data['currency'],
+                status='OPEN',
+                amount_authorized=data['amount_authorized'],
+            )
+            session.add(po)
+            await session.flush()
+            for line in data['lines']:
+                session.add(POLineItem(po_id=po.id, **line))
+            imported.append(po_number)
+        return imported, skipped
+
+    imported_pos, skipped_pos = await transaction(db, save)
+    reprocessed = []
+    if imported_pos:
+        async with db.begin():
+            pending = (await db.scalars(
+                select(InvoiceRequest)
+                .where(
+                    InvoiceRequest.response_json['latest_decision']['status'].astext == 'NEEDS_REVIEW',
+                    InvoiceRequest.status != 'REJECTED_DUPLICATE',
+                )
+                .order_by(InvoiceRequest.created_at)
+                .limit(50)
+            )).all()
+            targets = [
+                (r.request_id, r.response_json['latest_decision']['revision'])
+                for r in pending
+                if (r.response_json or {}).get('latest_decision')
+            ]
+        for req_id, rev in targets:
+            try:
+                updated = await revalidate_request(
+                    db,
+                    DecisionRevalidateRequest(
+                        request_id=req_id,
+                        expected_revision=rev,
+                        corrections=InvoiceFields(),
+                        comment='Auto-reprocessed after PO import',
+                    ),
+                    reviewer_id='system:po-import',
+                )
+                reprocessed.append({
+                    'request_id': str(req_id),
+                    'previous_status': 'NEEDS_REVIEW',
+                    'new_status': updated.status.value,
+                })
+            except DecisionError:
+                continue
+    return {'imported_pos': imported_pos, 'skipped_pos': skipped_pos, 'reprocessed': reprocessed}
 
 
 @router.get('/dashboard/stats')

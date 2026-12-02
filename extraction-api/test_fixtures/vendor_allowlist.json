@@ -2,12 +2,35 @@
   {
     "vendor_id": "8ccc21ae-4638-5b09-a7fe-f0fef9562901",
     "vendor_name": "Acme Corporation",
+    "status": "Approved",
+    "po_mandatory": true,
     "tax_id": "29AABCA1234F1Z5",
     "bank_account": "****4321",
     "aliases": [
       "Acme Corp",
       "Acme Corp.",
       "ACME"
+    ]
+  },
+  {
+    "vendor_id": "2c8d1f40-6b7e-5a12-9c34-111122223333",
+    "vendor_name": "Metro Power & Grid",
+    "status": "Approved",
+    "po_mandatory": false,
+    "expense_category": "Electricity",
+    "max_non_po_amount": "5000.00",
+    "aliases": [
+      "Metro Power",
+      "Electricity Provider"
+    ]
+  },
+  {
+    "vendor_id": "3d9e2a51-7c8f-5b23-8d45-444455556666",
+    "vendor_name": "ABC Blocked Solutions",
+    "status": "Blocked",
+    "po_mandatory": true,
+    "aliases": [
+      "ABC Solutions"
     ]
   }
 ]

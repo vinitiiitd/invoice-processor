@@ -112,6 +112,8 @@ def validate_invoice(fields: InvoiceFields, vendors: list[dict], today=None, exp
     if fields.vendor_name and resolved_vendor is None:
         add('UNKNOWN_VENDOR','vendor_name','Vendor requires allowlist review.')
     if resolved_vendor is not None:
+        if str(resolved_vendor.get('status', 'Approved')).lower() == 'blocked':
+            add('BLOCKED_VENDOR', 'vendor_name', f"{resolved_vendor['vendor_name']} is blocked from payment approval.")
         expected_tax_id = resolved_vendor.get('tax_id')
         if fields.vendor_tax_id and expected_tax_id and normalize_name(fields.vendor_tax_id) != normalize_name(expected_tax_id):
             add('TAX_ID_MISMATCH', 'vendor_tax_id', 'Vendor GSTIN / Tax ID does not match allowlisted supplier record.')

@@ -149,13 +149,19 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
             await advisory_lock(session,key)
     duplicate = await check_duplicates(session,vendor_id,fields.invoice_number,fields.total,
                                        fields.invoice_date,row.file_hash,invoice.id if invoice else None)
-    if duplicate.existing:
+    near_duplicate_reasons = []
+    if duplicate.existing and not duplicate.is_near:
         if review:
             raise DecisionError('DUPLICATE_CORRECTION','Corrected fields collide with another invoice.',409,
                                 {'existing_invoice_id':str(duplicate.existing.id),'conflicts':duplicate.conflicts})
         result = result_for(row.request_id,Decision.REJECTED_DUPLICATE, revision if preview else 1,
             existing_invoice_id=duplicate.existing.id,conflicts=duplicate.conflicts,
-            reasoning=[{'code':'DUPLICATE_CHECK','existing_invoice_id':str(duplicate.existing.id)}])
+            reasoning=[{
+                'code':'DUPLICATE_CHECK',
+                'existing_invoice_id':str(duplicate.existing.id),
+                'existing_request_id':str(duplicate.existing.request_id),
+                'existing_created_at':duplicate.existing.created_at.isoformat() if duplicate.existing.created_at else None,
+            }])
         if preview:
             return result
         for conflict in duplicate.conflicts:
@@ -166,11 +172,20 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
             AuditLog.invoice_id.is_(None)).values(invoice_id=duplicate.existing.id))
         _save_result(row,result,extraction,review)
         return result
+    if duplicate.existing and duplicate.is_near:
+        if review and review.action == 'approve':
+            reasoning.append({
+                'code': 'SUSPECTED_DUPLICATE_CLEARED',
+                'existing_request_id': str(duplicate.existing.request_id),
+                'message': 'Reviewer confirmed this invoice is distinct from the similar prior submission.',
+            })
+        else:
+            near_duplicate_reasons = duplicate.conflicts
     if preview:
         candidate = Invoice(id=invoice.id if invoice else uuid4(),vendor_id=vendor_id)
         status,allocations,matching = await match_and_post(
             session,candidate,fields,validation,extraction.extraction_confidence,preview=preview,
-            review_reasons=vendor_review)
+            review_reasons=vendor_review + near_duplicate_reasons)
         return result_for(row.request_id,status,revision,invoice_id=invoice.id if invoice else None,
                           allocations=allocations,reasoning=reasoning+matching)
     before = ((row.response_json.get('current_extraction') or row.response_json['extraction'])['fields']
@@ -194,7 +209,7 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
     await session.flush()
     status,allocations,matching = await match_and_post(session,invoice,fields,validation,
         extraction.extraction_confidence,review.action if review else 'revalidate',
-        review_reasons=vendor_review)
+        review_reasons=vendor_review + near_duplicate_reasons)
     reasoning.extend(matching)
     result = result_for(row.request_id,status,revision,invoice_id=invoice.id,allocations=allocations,reasoning=reasoning)
     invoice.status = status.value

@@ -1,5 +1,6 @@
 """Read-only duplicate lookup. Call under hash/business-key transaction locks."""
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 from sqlalchemy import or_, select
 
@@ -15,12 +16,14 @@ def normalize(invoice_number):
 class DuplicateMatch:
     existing: Invoice | None = None
     conflicts: list[dict] = field(default_factory=list)
+    is_near: bool = False
 
 
 async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_hash,
                            exclude_invoice_id=None):
+    norm_number = normalize(invoice_number)
     business_key = (Invoice.vendor_id == vendor_id) & (
-        Invoice.normalized_invoice_number == normalize(invoice_number))
+        Invoice.normalized_invoice_number == norm_number)
     query = select(Invoice).where(or_(Invoice.file_hash == file_hash,business_key))
     if exclude_invoice_id:
         query = query.where(Invoice.id != exclude_invoice_id)
@@ -28,6 +31,40 @@ async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_has
     # Prefer an exact-file match even if another business-key match exists.
     existing = next((row for row in matches if row.file_hash == file_hash),matches[0] if matches else None)
     if existing is None:
+        near_query = select(Invoice).where(
+            Invoice.vendor_id == vendor_id,
+            Invoice.total == amount,
+            Invoice.invoice_date == date,
+        )
+        if exclude_invoice_id:
+            near_query = near_query.where(Invoice.id != exclude_invoice_id)
+        near_rows = list((await db.scalars(near_query.order_by(Invoice.created_at, Invoice.id))).all())
+        for row in near_rows:
+            other = row.normalized_invoice_number
+            similar = (
+                other.startswith(norm_number)
+                or norm_number.startswith(other)
+                or SequenceMatcher(None, norm_number, other).ratio() >= 0.75
+            )
+            if similar:
+                return DuplicateMatch(
+                    existing=row,
+                    is_near=True,
+                    conflicts=[{
+                        'code': 'SUSPECTED_DUPLICATE',
+                        'existing_invoice_id': str(row.id),
+                        'existing_request_id': str(row.request_id),
+                        'existing_invoice_number': row.invoice_number,
+                        'existing_created_at': row.created_at.isoformat() if row.created_at else None,
+                        'incoming_invoice_number': invoice_number,
+                        'amount': str(amount),
+                        'invoice_date': str(date),
+                        'message': (
+                            f'Same vendor, total ({amount}), and date ({date}) as prior invoice '
+                            f'{row.invoice_number} (run {row.request_id}).'
+                        ),
+                    }],
+                )
         return DuplicateMatch()
     if existing.file_hash == file_hash:
         return DuplicateMatch(existing,[{'code':'EXACT_FILE','file_hash':file_hash}])

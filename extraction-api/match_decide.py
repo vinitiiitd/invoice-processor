@@ -228,12 +228,41 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
             'deviation_pct':str(deviation),'tier':tier,'decision':decision.value})
     for key,quantity in quantities.items():
         line = line_by_key[key]
-        if key[0] in receipt_pos:
-            proposed_qty = line.qty_invoiced-old_quantities[key]+quantity
-            if proposed_qty > received[key]:
-                flags.append('QUANTITY_EXCEEDS_RECEIVED')
-                reasoning.append({'code':'QUANTITY_EXCEEDS_RECEIVED','po_number':po_by_id[key[0]].po_number,
-                    'line_num':key[1],'qty_received':str(received[key]),'proposed_qty_invoiced':str(proposed_qty)})
+        prior_qty = line.qty_invoiced-old_quantities[key]
+        proposed_qty = prior_qty+quantity
+        if key[0] in receipt_pos and proposed_qty > received[key]:
+            flags.append('QUANTITY_EXCEEDS_RECEIVED')
+            reasoning.append({'code':'QUANTITY_EXCEEDS_RECEIVED','po_number':po_by_id[key[0]].po_number,
+                'line_num':key[1],'qty_received':str(received[key]),'proposed_qty_invoiced':str(proposed_qty)})
+        if proposed_qty > line.qty_ordered:
+            flags.append('QUANTITY_EXCEEDS_ORDERED')
+            reasoning.append({
+                'code': 'QUANTITY_EXCEEDS_ORDERED',
+                'po_number': po_by_id[key[0]].po_number,
+                'line_num': key[1],
+                'already_invoiced_qty': str(prior_qty),
+                'incoming_qty': str(quantity),
+                'qty_ordered': str(line.qty_ordered),
+                'proposed_qty_invoiced': str(proposed_qty),
+                'message': (
+                    f'PO line {key[1]} ({line.description}) already has {prior_qty} of '
+                    f'{line.qty_ordered} ordered units billed; incoming {quantity} exceeds ordered quantity.'
+                ),
+            })
+        elif prior_qty > 0:
+            reasoning.append({
+                'code': 'LINE_PARTIAL_HISTORY',
+                'po_number': po_by_id[key[0]].po_number,
+                'line_num': key[1],
+                'already_invoiced_qty': str(prior_qty),
+                'incoming_qty': str(quantity),
+                'remaining_ordered_qty': str(line.qty_ordered - prior_qty),
+                'qty_ordered': str(line.qty_ordered),
+                'message': (
+                    f'PO line {key[1]} ({line.description}) had {prior_qty} units already billed; '
+                    f'this invoice bills {quantity} within the {line.qty_ordered} ordered.'
+                ),
+            })
     for po_id in sorted(bundled_pos, key=str):
         if po_id in receipt_pos:
             flags.append('BUNDLED_LINE_REQUIRES_RECEIPT_REVIEW')

@@ -109,6 +109,9 @@ def parse_completion(response):
         if isinstance(parsed.get('invoice_date'), str):
             d = parse_date_candidate(parsed['invoice_date'], allow_non_iso=True)
             parsed['invoice_date'] = d.isoformat() if d else None
+        if isinstance(parsed.get('due_date'), str):
+            dd = parse_date_candidate(parsed['due_date'], allow_non_iso=True)
+            parsed['due_date'] = dd.isoformat() if dd else None
         for key in ('line_items', 'po_references'):
             if parsed.get(key) is None:
                 parsed[key] = []
@@ -130,8 +133,8 @@ def verify_critical_labels(fields, raw_text):
     """Keep absent invoice dates and unit prices uncertain, even if a model fills them."""
     warnings = []
     invoice_date_label = re.search(
-        r'\b(?:invoice|issue|issued|billing|bill)\s+date\b|\bdate\s+of\s+issue\b|\bissued\s+on\b',
-        raw_text, re.I)
+        r'\b(?:invoice|issue|issued|billing|bill)\s+date\b|\bdate\s+of\s+issue\b|\bissued\s+on\b|^\s*(?:date|dated)\s*:',
+        raw_text, re.I | re.M)
     if fields.invoice_date is not None and not invoice_date_label:
         fields.invoice_date = None
         warnings.append('INVOICE_DATE_REQUIRES_VERIFICATION')

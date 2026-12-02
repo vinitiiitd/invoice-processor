@@ -31,6 +31,7 @@ class InvoiceFields(Model):
     customer_name: str | None = Field(default=None, max_length=200)
     invoice_number: str | None = Field(default=None, max_length=100)
     invoice_date: date | None = None
+    due_date: date | None = None
     currency: str | None = Field(default=None, max_length=3)
     line_items: list[LineItem] = Field(default_factory=list, max_length=1000)
     subtotal: Money | None = None

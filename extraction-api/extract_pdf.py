@@ -129,8 +129,15 @@ def parse_text(text):
                 match = re.match(r'^([A-Z0-9][A-Z0-9/_-]*\d[A-Z0-9/_-]*)\b',values,re.I)
             if match:
                 fields['invoice_number'] = match[1]
-        if 'invoice_date' not in fields:
-            header_context = bool(re.search(r'(?:Invoice|Issue|Issued|Billing)\s+date|\bDate\s+of\s+issue\b',row,re.I))
+        if 'due_date' not in fields and re.search(r'\bDue\s+date\b', row, re.I):
+            parsed_due = parse_date_candidate(row, allow_non_iso=True)
+            if parsed_due:
+                fields['due_date'] = parsed_due
+        if 'invoice_date' not in fields and not re.search(r'\b(?:Order|Due|Delivery|Ship(?:ping)?)\s+date\b', row, re.I):
+            header_context = bool(re.search(
+                r'(?:Invoice|Issue|Issued|Billing)\s+date|\bDate\s+of\s+issue\b|^\s*(?:Date|Dated)\s*:',
+                row, re.I,
+            ))
             prev_header = bool(index and re.search(r'Invoice\s+(?:number|no\.?|#).*Invoice\s+date',rows[index-1],re.I))
             parsed_date = parse_date_candidate(row, allow_non_iso=(header_context or prev_header))
             if parsed_date:

@@ -1,5 +1,5 @@
 export type DecisionStatus='APPROVED'|'APPROVED_WITH_NOTES'|'NEEDS_REVIEW'|'REJECTED'|'REJECTED_DUPLICATE';
-export interface Fields {vendor_name:string|null;customer_name?:string|null;invoice_number:string|null;invoice_date:string|null;currency:string|null;subtotal:string|null;tax:string|null;discount?:string|null;shipping?:string|null;total:string|null;po_references:string[];line_items:LineItem[]}
+export interface Fields {vendor_name:string|null;customer_name?:string|null;invoice_number:string|null;invoice_date:string|null;due_date?:string|null;currency:string|null;subtotal:string|null;tax:string|null;discount?:string|null;shipping?:string|null;total:string|null;po_references:string[];line_items:LineItem[]}
 export interface LineItem {description:string;quantity:string|null;unit_price:string|null;line_total:string|null;po_number:string|null;po_line_num:number|null}
 export interface Evidence {page:number;bbox:[number,number,number,number];page_size:[number,number];source_text:string;source:string}
 export interface Extraction {fields:Fields;extraction_confidence:number;extraction_method:string;processing_time_ms:number;source_evidence:Record<string,Evidence[]>;validation:{passed:boolean;issues:{code:string;field:string;message:string}[]};warnings:string[]}

@@ -45,6 +45,11 @@ def test_parse_text_handles_varied_layouts_and_dates():
     header_word = parse_text('INVOICE\nInvoice number\n\nSubtotal 145.00\nTotal (USD) 154.06')
     assert header_word.invoice_number is None
 
+    dated = parse_text('Vendor: Acme Corporation\nInvoice #: 1001\nDate: 15 Jan 2026\nDue Date: 15/02/2026\nTotal: $100.00')
+    assert dated.invoice_number == '1001'
+    assert dated.invoice_date == date(2026, 1, 15)
+    assert dated.due_date == date(2026, 2, 15)
+
 
 def test_edge_case_pdfs_extract_cleanly():
     for filename in (

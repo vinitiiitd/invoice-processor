@@ -45,6 +45,7 @@ async function proxy(req:NextRequest,{params}:{params:Promise<{path:string[]}>})
   if(parts[0]==='review'&&req.method==='GET'){delete result.review_webhook_url;result.pdf_url=result.pdf_url?'/api/pdf/'+parts[1]:null}
   return NextResponse.json(result,{status:response.status,headers});
  }catch(error){
+  console.error('[bff]',req.method,path,error);
   if(error instanceof BodyError)return NextResponse.json({error:{message:error.message}},{status:error.status});
   if(error instanceof z.ZodError)return NextResponse.json({error:{message:'Invalid request.',details:error.flatten()}},{status:422});
   return NextResponse.json({error:{message:error instanceof Error&&error.message.includes('not configured')?error.message:'The processing service is unavailable. Retry with the same request ID.'}},{status:502});

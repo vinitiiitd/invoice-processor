@@ -39,4 +39,5 @@ if [ ! -f "$marker" ] || [ "${N8N_IMPORT_WORKFLOWS:-once}" = always ]; then
 fi
 rm -f "$credential_file"
 trap - EXIT
+export N8N_LISTEN_ADDRESS="${N8N_LISTEN_ADDRESS:-::}"
 exec n8n start

@@ -22,11 +22,10 @@ async function proxy(req:NextRequest,{params}:{params:Promise<{path:string[]}>})
    }
   }else{
    const origin=req.headers.get('origin');
-   const proto=(req.headers.get('x-forwarded-proto')||'').split(',')[0].trim();
-   const expected=new URL(req.url);
-   if(proto==='http'||proto==='https')expected.protocol=proto+':';
-   expected.host=req.headers.get('x-forwarded-host')||req.headers.get('host')||expected.host;
-   if(!origin||origin!==expected.origin)return NextResponse.json({error:{message:'Same-origin submission required.'}},{status:403});
+   const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||'').split(',')[0].trim();
+   const proto=(req.headers.get('x-forwarded-proto')||'').split(',')[0].trim()||(req.url.startsWith('https://')?'https':'http');
+   const allowed=new Set(host?[`${proto}://${host}`,`https://${host}`]:[]);
+   if(!origin||!allowed.has(origin))return NextResponse.json({error:{message:'Same-origin submission required.'}},{status:403});
    if(Number(req.headers.get('content-length')||0)>30*1024*1024)return NextResponse.json({error:{message:'Upload exceeds 20 MB PDF limit.'}},{status:413});
    const input=await readJsonBody(req);
    if(path==='upload'){const parsed=z.object({request_id:uuid,file_base64:z.string().min(1).max(28*1024*1024),filename:z.string().max(255).refine(v=>/\.pdf$/i.test(v)&&!/[\\/]/.test(v))}).strict().parse(input);if(Buffer.byteLength(parsed.file_base64,'base64')>20*1024*1024)return NextResponse.json({error:{message:'PDF exceeds 20 MB.'}},{status:413});body=JSON.stringify(parsed);target=webhook()+'/invoice-upload'}

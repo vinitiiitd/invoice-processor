@@ -57,6 +57,7 @@ services:
       NVIDIA_MODEL: ${NVIDIA_MODEL:-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
       NVIDIA_TIMEOUT_SECONDS: ${NVIDIA_TIMEOUT_SECONDS:-55}
       INTERNAL_API_AUTH: required
+      EXPECTED_BUYER_NAME: ${EXPECTED_BUYER_NAME:-Zamp Technologies}
       UPLOAD_DIR: /app/uploads
       PUBLIC_API_URL: http://localhost:8000
       PUBLIC_REVIEW_WEBHOOK_URL: http://localhost:5678/webhook/invoice-review
@@ -99,6 +100,9 @@ services:
       N8N_UNVERIFIED_PACKAGES_ENABLED: "false"
       N8N_SECURE_COOKIE: "false"
       N8N_PAYLOAD_SIZE_MAX: "30"
+      N8N_ENABLE_EMAIL_INTAKE: ${N8N_ENABLE_EMAIL_INTAKE:-false}
+      INVOICE_MAIL_FROM: ${INVOICE_MAIL_FROM:-}
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
       N8N_IMPORT_WORKFLOWS: ${N8N_IMPORT_WORKFLOWS:-once}
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"

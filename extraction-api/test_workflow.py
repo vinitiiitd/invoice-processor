@@ -117,6 +117,14 @@ def test_audit_trails_cover_all_stages(live_workflow):
         assert response.status_code==200,response.text
         entries = response.json()['items']
         assert expected <= {entry['stage'] for entry in entries}
+        checks = {entry['stage']:entry['after_json'] for entry in entries
+                  if entry['action']=='COMPLETED' and (entry['user_id'] or '').startswith('n8n:')}
+        assert checks['FILE_VALIDATION']['page_count'] >= 1
+        if 'BUSINESS_DUPLICATE_CHECK' in checks:
+            assert 'checked' in checks['BUSINESS_DUPLICATE_CHECK']['duplicate_check']
+            assert isinstance(checks['VALIDATE']['issues'],list)
+            assert checks['EXTRACT']['method']
+            assert checks['MATCH_DECIDE']['reason_codes']
         assert all(entry['user_id'].startswith('n8n:') for entry in entries if entry['stage']=='WEBHOOK')
 
 
@@ -157,3 +165,35 @@ if(result.request_id!==input.request_id)throw Error('Request ID lost');
     subprocess.run(['node','-e',program,json.dumps(source)],check=True,capture_output=True,text=True)
     for name in ['Extract','File Validation']:
         assert "$('Upload Webhook').first().json.body.file_base64" in nodes[name]['parameters']['jsonBody']
+
+
+def test_email_attachment_replay_and_separate_sender_receipts():
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node.js required to execute n8n email transformations')
+    workflow = json.loads((N8N/'workflows/email_intake.json').read_text())
+    nodes = {n['name']:n for n in workflow['nodes']}
+    args = [nodes[name]['parameters']['jsCode'] for name in ('Extract PDF Attachments','Format Intake Outcome')]
+    program = r"""
+const assert=require('node:assert/strict');
+const [extract,group]=process.argv.slice(1);
+const run=new (Object.getPrototypeOf(async function(){}).constructor)('$input','require',extract);
+const summarize=new Function('$','$input',group);
+const pdf=name=>({fileName:name,mimeType:'application/pdf'});
+const items=[{json:{messageId:'first',from:'Alice <alice@example.test>'},binary:{a:pdf('one.pdf'),b:pdf('two.pdf')}},
+             {json:{messageId:'second',from:{value:[{address:'bob@example.test'}]}},binary:{a:pdf('one.pdf')}}];
+const invoke=()=>run.call({helpers:{getBinaryDataBuffer:async(i,k)=>Buffer.from(i+k)}},{all:()=>items},require);
+(async()=>{
+ const inputs=await invoke(),ids=inputs.map(i=>i.json.request_id);
+ assert.equal(new Set(ids).size,3);
+ assert.deepEqual(ids,(await invoke()).map(i=>i.json.request_id));
+ for(const id of ids) assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab]/);
+ const responses=[2,1,0].map(i=>({pairedItem:{item:i},json:{body:{status:['APPROVED','NEEDS_REVIEW','REJECTED'][i]}}}));
+ const out=summarize(()=>({all:()=>inputs}),{all:()=>responses}).map(i=>i.json);
+ assert.equal(out.length,2);
+ assert.equal(out[0].sender,'bob@example.test'); assert.equal(out[0].summary,'one.pdf — REJECTED');
+ assert.equal(out[1].sender,'alice@example.test'); assert.match(out[1].summary,/two.pdf — NEEDS_REVIEW/);
+ assert.match(out[1].summary,/one.pdf — APPROVED/);
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    subprocess.run([node,'-e',program,*args],check=True,capture_output=True,text=True)

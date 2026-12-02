@@ -2,7 +2,7 @@
   "id": "invoiceEmailIntake",
   "name": "Invoice email intake (IMAP)",
   "active": false,
-  "versionId": "989a75fe-45b7-5a6a-b896-4517e627ea8e",
+  "versionId": "268c2724-a2c3-573e-bfb5-fed04867d5d4",
   "nodes": [
     {
       "id": "c5aa91a8-ce27-5068-811f-101fa1842419",
@@ -36,7 +36,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const crypto = require('crypto');\nconst items = $input.all();\nconst out = [];\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const binaries = item.binary || {};\n  for (const [key, meta] of Object.entries(binaries)) {\n    const name = String(meta.fileName || key || 'invoice.pdf');\n    const isPdf = meta.mimeType === 'application/pdf' || name.toLowerCase().endsWith('.pdf');\n    if (!isPdf) continue;\n    const buf = await this.helpers.getBinaryDataBuffer(i, key);\n    out.push({json: {\n      request_id: crypto.randomUUID(),\n      filename: name.slice(0, 255),\n      file_base64: buf.toString('base64'),\n      email_from: item.json?.from || null,\n      email_subject: item.json?.subject || null,\n    }});\n  }\n}\nreturn out;"
+        "jsCode": "const crypto = require('crypto');\nconst attachments = [];\nfor (const [index, item] of $input.all().entries()) {\n  const messageId = item.json.messageId || item.json.metadata?.['message-id'];\n  for (const [key, meta] of Object.entries(item.binary || {})) {\n    const filename = String(meta.fileName || key || 'invoice.pdf');\n    if (meta.mimeType !== 'application/pdf' && !filename.toLowerCase().endsWith('.pdf')) continue;\n    const bytes = await this.helpers.getBinaryDataBuffer(index, key);\n    let id = crypto.randomUUID();\n    if (messageId) {\n      const digest = crypto.createHash('sha256').update(JSON.stringify([messageId, key, filename])).update(bytes).digest();\n      digest[6] = (digest[6] & 15) | 64;\n      digest[8] = (digest[8] & 63) | 128;\n      const hex = digest.toString('hex');\n      id = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20,32)].join('-');\n    }\n    attachments.push({json: {request_id: id, filename: filename.slice(0,255),\n      file_base64: bytes.toString('base64'), source_message: index, email_from: item.json.from},\n      pairedItem: {item: index}});\n  }\n}\nreturn attachments;\n"
       }
     },
     {
@@ -95,7 +95,33 @@
         0
       ],
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst b = r.body ?? r;\nreturn [{json: {\n  request_id: b.request_id || null,\n  status: b.status || 'ERROR',\n  review_url: b.review_url || null,\n  notification_id: b.notification_id || null,\n  reasoning: b.reasoning || [],\n  error: b.error || null,\n}}];"
+        "jsCode": "const receipts = new Map();\nconst inputs = $('Extract PDF Attachments').all();\nfor (const [index, response] of $input.all().entries()) {\n  const linked = response.pairedItem;\n  const origin = inputs[(Array.isArray(linked) ? linked[0]?.item : linked?.item) ?? index]?.json;\n  if (!origin) throw new Error('Missing originating attachment');\n  const address = origin.email_from?.value?.[0]?.address ?? origin.email_from;\n  const sender = typeof address === 'string' ? (address.match(/<([^<>]+)>/)?.[1] ?? address.trim()) : '';\n  if (!/^[^\\s,;<>\\r\\n@]+@[^\\s,;<>\\r\\n@]+$/.test(sender)) throw new Error('Invalid sender mailbox');\n  const outcome = response.json.body ?? response.json;\n  const key = origin.source_message;\n  if (!receipts.has(key)) receipts.set(key, {sender, lines: []});\n  receipts.get(key).lines.push(origin.filename + ' \u2014 ' + (outcome.status || outcome.error?.code || 'PROCESSING_ERROR'));\n}\nreturn Array.from(receipts.values(), item => ({json: {sender: item.sender, summary: item.lines.join('\\n')}}));\n"
+      }
+    },
+    {
+      "id": "c32243da-8a05-59a9-94df-5ee44eca7df2",
+      "name": "Reply with invoice status",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "invoice-intake@example.invalid",
+        "toEmail": "={{ $json.sender }}",
+        "subject": "Invoice processing status",
+        "emailFormat": "text",
+        "text": "={{ $json.summary }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "invoiceApSmtp",
+          "name": "Invoice AP SMTP"
+        }
       }
     }
   ],
@@ -127,6 +153,17 @@
         [
           {
             "node": "Format Intake Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Intake Outcome": {
+      "main": [
+        [
+          {
+            "node": "Reply with invoice status",
             "type": "main",
             "index": 0
           }

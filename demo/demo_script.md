@@ -1,8 +1,7 @@
 # Five-minute demonstration and three rehearsal runs
 
 Target runtime: 4:30, leaving thirty seconds of margin. Use fixture data only.
-Show real dashboard and workflow interactions. The checked-in accuracy report
-has zero live provider calls. Keep it separate from the local NVIDIA verification.
+Show real dashboard and workflow interactions. The original 15-fixture accuracy run made zero provider calls. The separate three-document layout evaluation made three live NVIDIA calls. For a vision example, show its field results and token usage from `extraction-api/evaluation/layout_holdout_results.json`.
 
 ## Prepare each run
 
@@ -31,7 +30,7 @@ is shared. Keep each run's request IDs and outcome log.
 | --- | --- | --- |
 | 0:00–0:30 | Problem and architecture | Extraction alone does not prevent overpayment; workflow, policy, review and audit |
 | 0:30–1:30 | Upload inv_perfect_01.pdf, then its detail page | Eight live workflow stages; APPROVED; reasons; click invoice number to highlight PDF evidence |
-| 1:30–2:45 | Upload inv_split_po_11a.pdf, then 11b, then 11c. Open Decision Replay on 11c. | Preview PO-2026-008 at authorized 10,300. Receipt still blocks. Set line 1 total received to 103. Preview approves, recorded result stays NEEDS_REVIEW, and posted amount remains 6,600. |
+| 1:30–2:45 | Upload inv_split_po_11a.pdf, then 11b, then 11c. Open Decision Replay on 11c. | Preview PO-2026-008 at authorized 10,300. Both quantity checks still block approval. Set line 1 total received to 103, show the remaining order blocker, then set ordered quantity to 103. Preview approves, recorded result stays NEEDS_REVIEW, and posted amount remains 6,600. |
 | 2:45–3:30 | Upload inv_scanned_noisy_08.pdf and inspect detail | APPROVED via Tesseract; OCR evidence. The NVIDIA fallback is conditional and this fixture normally does not call it. |
 | 3:30–4:00 | Return to 11c and save its Exception Brief. Open the review queue. | Assign Receiving, record the next action and show the queue and audit trail. |
 | 4:00–4:30 | Next work and evidence | 15-case result table; measured scope/limits; larger real corpus, paid-model comparison, SSO and queued workers |
@@ -101,7 +100,6 @@ cd extraction-api
 The suite submits all fifteen files in manifest order, checks live stages and
 request replay, corrects unknown vendor to Acme Corporation, exercises review
 actions, previews the split PO, verifies the Exception Brief handoff, checks
-layouts/auth/file rejection and reconciles analytics/audits
-against PostgreSQL. Database access is read-only for the reconciliation query.
+layout, authentication and file-rejection checks, reconciles analytics and audits against PostgreSQL, then uploads a ten-file batch and retries one failed file. Database access is read-only for the reconciliation query.
 Do not point this test at a production/customer dataset. Record the actual URL,
 timestamp and results before claiming deployed verification.

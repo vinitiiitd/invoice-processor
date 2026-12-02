@@ -182,15 +182,17 @@ class ReplayRequest(Model):
     po_number: str | None = Field(default=None, min_length=1, max_length=50)
     po_authorized_amount: Money | None = Field(default=None, gt=0)
     receipt_line_num: int | None = Field(default=None, gt=0)
+    ordered_quantity: Money | None = Field(default=None, gt=0)
     receipt_quantity: Money | None = Field(default=None, ge=0)
 
     @model_validator(mode='after')
     def complete_scenario(self):
-        if (self.receipt_quantity is None) != (self.receipt_line_num is None):
+        line_override = self.receipt_quantity is not None or self.ordered_quantity is not None
+        if line_override != (self.receipt_line_num is not None):
             raise ValueError('Provide both receipt line number and total received quantity.')
-        overrides_po = self.po_authorized_amount is not None or self.receipt_quantity is not None
+        overrides_po = self.po_authorized_amount is not None or line_override
         if overrides_po != (self.po_number is not None):
-            raise ValueError('Provide the PO number together with its proposed amount or receipt quantity.')
+            raise ValueError('Provide a PO number and a proposed amount, ordered quantity or received quantity.')
         if not overrides_po and not self.corrections.model_fields_set:
             raise ValueError('Provide at least one hypothetical change.')
         return self
@@ -209,6 +211,9 @@ class POImportRequest(Model):
 
 
 class VendorApproveRequest(Model):
+    request_id: UUID4 | None = None
+    expense_terms: list[Annotated[str, Field(min_length=1, max_length=100, pattern=r'\S')]] = Field(default_factory=list, max_length=30)
+    non_po_currency: str = Field(default='USD', pattern=r'^[A-Z]{3}$')
     vendor_name: str = Field(min_length=1, max_length=200, pattern=r'\S')
     po_mandatory: bool = True
     expense_category: str = Field(default='General', max_length=100)

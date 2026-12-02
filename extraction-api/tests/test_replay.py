@@ -35,6 +35,10 @@ def test_split_po_replay_resolves_blockers_without_writing(decision_db, monkeypa
 
     response = c.post('/replay', json={**payload,'receipt_line_num':1,'receipt_quantity':'103'})
     assert response.status_code == 200, response.text
+    assert response.json()['preview']['status'] == 'NEEDS_REVIEW'
+    assert any(r['code'] == 'QUANTITY_EXCEEDS_ORDERED' for r in response.json()['preview']['reasoning'])
+    response = c.post('/replay', json={**payload,'receipt_line_num':1,'receipt_quantity':'103','ordered_quantity':'103'})
+    assert response.status_code == 200
     result_json = response.json()
     assert result_json['recorded']['status'] == 'NEEDS_REVIEW'
     assert result_json['preview']['status'] == 'APPROVED'

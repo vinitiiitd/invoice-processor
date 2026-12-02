@@ -8,13 +8,14 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_DNS
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Numeric, cast, func, select
 
-from config import custom_vendors_path, reference_data
-from database import (AuditLog, DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation,
+from database import (ApprovedVendor, advisory_lock, master_vendors, AuditLog, DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation,
                       InvoiceRequest, POLineItem, PurchaseOrder, get_db, transaction)
+from accuracy import actual_cost
+from match_decide import unique_best
 from decision_service import replay_decision, revalidate_request
 from models import (DecisionRevalidateRequest, ExceptionBriefUpdate, InvoiceFields,
                     POImportRequest, ReplayRequest, VendorApproveRequest)
-from validate import resolve_vendor
+from validate import normalize_name, resolve_vendor
 from workflow_api import current_exception_brief, require_workflow_token
 
 router = APIRouter(dependencies=[Depends(require_workflow_token)])
@@ -172,34 +173,33 @@ async def purchase_orders(db=Depends(get_db)):
 
 
 @router.get('/dashboard/vendors')
-async def vendors():
-    allowlist, _ = reference_data()
-    return {'items': allowlist}
+async def vendors(db=Depends(get_db)):
+    return {'items': await master_vendors(db)}
 
 
 @router.post('/dashboard/vendors/approve')
-async def approve_vendor(payload: VendorApproveRequest):
-    import json
-    name = payload.vendor_name.strip()
-    existing, _ = reference_data()
-    matched, _, _ = resolve_vendor(name, existing)
-    if matched is not None:
-        return {'vendor': matched, 'already_exists': True}
-    path = custom_vendors_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    current = json.loads(path.read_text()) if path.exists() else []
-    entry = {
-        'vendor_id': str(uuid5(NAMESPACE_DNS, f'approved-vendor/{name.lower()}')),
-        'vendor_name': name,
-        'status': 'Approved',
-        'po_mandatory': payload.po_mandatory,
-        'expense_category': payload.expense_category,
-        'max_non_po_amount': str(payload.max_non_po_amount),
-        'aliases': [],
-    }
-    current.append(entry)
-    path.write_text(json.dumps(current, indent=2) + '\n', encoding='utf-8')
-    return {'vendor': entry, 'already_exists': False}
+async def approve_vendor(payload: VendorApproveRequest, db=Depends(get_db)):
+    async def approve(session):
+        name = payload.vendor_name.strip()
+        key = normalize_name(name)
+        if not key:
+            raise DecisionError('INVALID_VENDOR_NAME', 'Enter a supplier name.', 422)
+        await advisory_lock(session, 'vendor-master:'+key)
+        existing = await master_vendors(session)
+        matched, kind, _ = resolve_vendor(name, existing)
+        if matched and kind in {'exact', 'alias'}:
+            return {'vendor': matched, 'already_exists': True}
+        if matched:
+            raise DecisionError('VENDOR_NAME_AMBIGUOUS', 'Verify the similar existing supplier before onboarding.')
+        entry = {'vendor_id': str(uuid5(NAMESPACE_DNS, 'approved-vendor/'+key)), 'vendor_name': name,
+                 'status': 'Approved', 'aliases': [], 'po_mandatory': payload.po_mandatory,
+                 'expense_category': payload.expense_category, 'expense_terms': payload.expense_terms,
+                 'non_po_currency': payload.non_po_currency, 'max_non_po_amount': str(payload.max_non_po_amount)}
+        session.add(ApprovedVendor(vendor_id=UUID(entry['vendor_id']), name_key=key, policy=entry))
+        session.add(AuditLog(request_id=payload.request_id or uuid4(), stage='VENDOR_MASTER',
+                             action='APPROVED', user_id='dashboard-reviewer', after_json=entry))
+        return {'vendor': entry, 'already_exists': False}
+    return await transaction(db, approve, request_lifecycle=True)
 
 
 @router.post('/dashboard/purchase-orders/import')
@@ -209,17 +209,18 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
                      'line_num', 'description', 'qty_ordered', 'unit_price'}
     if not reader.fieldnames or not required_cols <= {f.strip() for f in reader.fieldnames}:
         raise DecisionError('INVALID_PO_CSV', f'CSV must include columns: {", ".join(sorted(required_cols))}.', 422)
-    vendors_list, _ = reference_data()
+    async with db.begin():
+        vendors_list = await master_vendors(db)
     grouped = {}
     for idx, raw in enumerate(reader, 2):
         row = {k.strip(): (v or '').strip() for k, v in raw.items() if k}
-        po_number = row.get('po_number', '')
+        po_number = row.get('po_number', '').upper()
         vendor_name = row.get('vendor_name', '')
         currency = row.get('currency', '').upper()
         if not po_number or not vendor_name or len(currency) != 3:
             raise DecisionError('INVALID_PO_CSV', f'Row {idx}: po_number, vendor_name, and 3-letter currency are required.', 422)
-        vendor, _, _ = resolve_vendor(vendor_name, vendors_list)
-        if vendor is None:
+        vendor, kind, _ = resolve_vendor(vendor_name, vendors_list)
+        if vendor is None or kind == 'fuzzy':
             raise DecisionError('UNKNOWN_VENDOR_IN_CSV', f'Row {idx}: vendor "{vendor_name}" is not in the allowlist.', 422)
         try:
             authorized = Decimal(row['amount_authorized'])
@@ -228,7 +229,7 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
             price = Decimal(row['unit_price'])
         except (InvalidOperation, ValueError, KeyError) as error:
             raise DecisionError('INVALID_PO_CSV', f'Row {idx}: invalid numeric value.', 422) from error
-        if authorized <= 0 or line_num <= 0 or qty <= 0 or price < 0 or not row.get('description'):
+        if not all(n.is_finite() for n in (authorized, qty, price)) or authorized <= 0 or line_num <= 0 or qty <= 0 or price < 0 or not row.get('description'):
             raise DecisionError('INVALID_PO_CSV', f'Row {idx}: amounts/quantities must be positive and description non-empty.', 422)
         entry = grouped.setdefault(po_number, {
             'po_number': po_number,
@@ -238,6 +239,10 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
             'amount_authorized': authorized,
             'lines': [],
         })
+        if (entry['vendor_id'], entry['currency'], entry['amount_authorized']) != (UUID(vendor['vendor_id']), currency, authorized):
+            raise DecisionError('INVALID_PO_CSV', f'Row {idx}: conflicting PO header.', 422)
+        if any(line['line_num'] == line_num for line in entry['lines']):
+            raise DecisionError('INVALID_PO_CSV', f'Row {idx}: duplicate PO line number.', 422)
         entry['lines'].append({
             'line_num': line_num,
             'description': row['description'],
@@ -283,9 +288,8 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
                     InvoiceRequest.status != 'REJECTED_DUPLICATE',
                 )
                 .order_by(InvoiceRequest.created_at)
-                .limit(50)
             )).all()
-            imported_set = set(imported_pos)
+            imported_set = {number.upper() for number in imported_pos}
             blocking_po_codes = {'PO_NOT_FOUND_OR_AMBIGUOUS', 'LINE_NOT_IN_PO_OR_AMBIGUOUS', 'UNALLOCATED_LINES'}
             targets = []
             for r in pending:
@@ -300,8 +304,17 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
                 refs = set(fields.get('po_references') or []) | {
                     li.get('po_number') for li in (fields.get('line_items') or []) if li.get('po_number')
                 }
-                if refs and not (refs & imported_set):
-                    continue
+                if refs:
+                    if imported_set.isdisjoint(str(ref).upper() for ref in refs):
+                        continue
+                else:
+                    vendor, _, _ = resolve_vendor(fields.get('vendor_name'), vendors_list)
+                    lines = [line for number in imported_pos for line in grouped[number]['lines']
+                             if vendor and str(grouped[number]['vendor_id']) == vendor['vendor_id']
+                             and grouped[number]['currency'] == fields.get('currency')]
+                    if not any(unique_best(item.get('description') or '', lines, lambda line: line['description'],
+                                           threshold=0.90, margin=0) for item in fields.get('line_items', [])):
+                        continue
                 targets.append((r.request_id, decision['revision']))
         for req_id, rev in targets:
             try:
@@ -347,12 +360,18 @@ async def stats(db=Depends(get_db)):
          func.extract('epoch',func.min(AuditLog.created_at).filter(AuditLog.stage=='WEBHOOK'))).label('seconds')
         ).group_by(AuditLog.request_id).subquery()
     avg_ms=await db.scalar(select(func.avg(spans.c.seconds)*1000).where(spans.c.seconds>=0))
+    recorded = await db.scalars(select(InvoiceRequest.response_json['extraction']['llm_calls'])
+                                .where(original.is_not(None)))
+    provider_calls = [call for group in recorded if group for call in group]
+    billed = actual_cost(provider_calls) if provider_calls else None
+    cost_note = ('Provider-reported charges across completed invoices.' if billed is not None else
+                 'No provider calls recorded.' if not provider_calls else 'Provider billing amount unavailable.')
     return {'total_processed':total,'auto_approval_rate':approved/total if total else 0,
         'review_rate':review/total if total else 0,'duplicate_count':duplicates,
         'duplicate_prevented':{currency or 'UNKNOWN':str(value or 0) for currency,value in prevented},
         'duplicate_prevented_usd':str(next((v for c,v in prevented if c=='USD'),Decimal(0))),
         'avg_processing_ms':float(avg_ms) if avg_ms is not None else None,
-        'ai_cost_per_invoice':None,'ai_cost_note':'Provider billing costs are not recorded; no estimate is substituted.',
+        'ai_cost_per_invoice':float(billed/total) if billed is not None and total else None,'ai_cost_note':cost_note,
         'timing_basis':'First WEBHOOK to first completed NOTIFY audit timestamp; completed measured runs only.',
         'rate_basis':'Original automatic decisions, before human review.'}
 

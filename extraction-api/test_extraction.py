@@ -85,7 +85,7 @@ def metrics_report():
             f1 = 2*precision*recall/(precision+recall) if precision+recall else 0
             report['metrics'][pipeline][name] = {**counts,'precision':precision,'recall':recall,'f1':f1}
             print(f'  {name:18s} precision={precision:.3f} recall={recall:.3f} F1={f1:.3f}')
-    (ROOT/'extraction_regression_metrics.json').write_text(json.dumps(report,indent=2)+'\n')
+    Path(os.getenv('EXTRACTION_REGRESSION_PATH', ROOT/'extraction_regression_metrics.json')).write_text(json.dumps(report,indent=2)+'\n')
 
 
 @pytest.mark.parametrize('pipeline',PIPELINES)

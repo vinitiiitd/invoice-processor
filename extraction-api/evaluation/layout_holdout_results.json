@@ -1,0 +1,305 @@
+{
+  "generated_at": "2026-12-02T18:23:35.562283+00:00",
+  "fixture_count": 3,
+  "pipelines": {
+    "pdfplumber_only": {
+      "vendor_name": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 3,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "invoice_number": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333,
+        "f1": 0.5
+      },
+      "invoice_date": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666
+      },
+      "total": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "f1": 0.8
+      },
+      "line_items": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "f1": 0.8
+      },
+      "avg_latency_ms": 31.475666666666665,
+      "avg_cost_usd": "0",
+      "cost_coverage": 1.0,
+      "llm_calls": 0,
+      "fallback_status_counts": {
+        "not_needed": 3
+      }
+    },
+    "pdfplumber_tesseract": {
+      "vendor_name": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 3,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "invoice_number": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.6666666666666666,
+        "f1": 0.8
+      },
+      "invoice_date": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "total": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "line_items": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "avg_latency_ms": 2340.6886666666664,
+      "avg_cost_usd": "0",
+      "cost_coverage": 1.0,
+      "llm_calls": 0,
+      "fallback_status_counts": {
+        "not_needed": 3
+      }
+    },
+    "pdfplumber_tesseract_llm": {
+      "vendor_name": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "invoice_number": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "invoice_date": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "total": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "line_items": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "avg_latency_ms": 10303.627666666667,
+      "avg_cost_usd": null,
+      "cost_coverage": 0.0,
+      "llm_calls": 3,
+      "fallback_status_counts": {
+        "success": 3
+      }
+    }
+  },
+  "runs": [
+    {
+      "filename": "field-service.pdf",
+      "pipeline": "pdfplumber_only",
+      "latency_ms": 80.701,
+      "extraction_latency_ms": 68,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber",
+      "confidence": 0.523,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "power-statement.pdf",
+      "pipeline": "pdfplumber_only",
+      "latency_ms": 10.794,
+      "extraction_latency_ms": 10,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber",
+      "confidence": 0.445,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "parts-scan.pdf",
+      "pipeline": "pdfplumber_only",
+      "latency_ms": 2.932,
+      "extraction_latency_ms": 2,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber",
+      "confidence": 0.0,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "field-service.pdf",
+      "pipeline": "pdfplumber_tesseract",
+      "latency_ms": 3225.952,
+      "extraction_latency_ms": 3225,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber+tesseract",
+      "confidence": 0.61,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "power-statement.pdf",
+      "pipeline": "pdfplumber_tesseract",
+      "latency_ms": 2261.727,
+      "extraction_latency_ms": 2261,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber+tesseract",
+      "confidence": 0.547,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "parts-scan.pdf",
+      "pipeline": "pdfplumber_tesseract",
+      "latency_ms": 1534.387,
+      "extraction_latency_ms": 1534,
+      "fallback_status": "not_needed",
+      "method": "pdfplumber+tesseract",
+      "confidence": 0.61,
+      "actual_cost_usd": "0",
+      "llm_calls": []
+    },
+    {
+      "filename": "field-service.pdf",
+      "pipeline": "pdfplumber_tesseract_llm",
+      "latency_ms": 12165.305,
+      "extraction_latency_ms": 12164,
+      "fallback_status": "success",
+      "method": "pdfplumber+tesseract+llm",
+      "confidence": 0.701,
+      "actual_cost_usd": null,
+      "llm_calls": [
+        {
+          "provider": "nvidia",
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "provider_message_id": "chatcmpl-fc7aae86-279d-4dda-87b8-15c1b0ed8aa1",
+          "input_tokens": 2114,
+          "output_tokens": 824,
+          "cache_read_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "latency_ms": 9380,
+          "outcome": "success",
+          "error_code": null,
+          "billed_cost_usd": null,
+          "cost_source": "unavailable"
+        }
+      ]
+    },
+    {
+      "filename": "power-statement.pdf",
+      "pipeline": "pdfplumber_tesseract_llm",
+      "latency_ms": 9962.74,
+      "extraction_latency_ms": 9959,
+      "fallback_status": "success",
+      "method": "pdfplumber+tesseract+llm",
+      "confidence": 0.76,
+      "actual_cost_usd": null,
+      "llm_calls": [
+        {
+          "provider": "nvidia",
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "provider_message_id": "chatcmpl-551a6ca0-c6d4-4258-b226-9fe7aace1e75",
+          "input_tokens": 2129,
+          "output_tokens": 661,
+          "cache_read_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "latency_ms": 7431,
+          "outcome": "success",
+          "error_code": null,
+          "billed_cost_usd": null,
+          "cost_source": "unavailable"
+        }
+      ]
+    },
+    {
+      "filename": "parts-scan.pdf",
+      "pipeline": "pdfplumber_tesseract_llm",
+      "latency_ms": 8782.838,
+      "extraction_latency_ms": 8780,
+      "fallback_status": "success",
+      "method": "pdfplumber+tesseract+llm",
+      "confidence": 0.684,
+      "actual_cost_usd": null,
+      "llm_calls": [
+        {
+          "provider": "nvidia",
+          "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "provider_message_id": "chatcmpl-12c362d5-2151-46de-b5bd-8a65f1bfbbee",
+          "input_tokens": 2112,
+          "output_tokens": 604,
+          "cache_read_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "latency_ms": 7718,
+          "outcome": "success",
+          "error_code": null,
+          "billed_cost_usd": null,
+          "cost_source": "unavailable"
+        }
+      ]
+    }
+  ],
+  "notes": {
+    "scoring": "Micro counts: wrong nonempty scalar = FP + FN; missing = FN. Arrays are multisets; each complete line item is one unit. Decimal values compare numerically.",
+    "latency": "Measured wall time around each full extraction; no cache, no network retries.",
+    "cost": "Zero only when no provider request was attempted. Attempted calls without provider billing amounts have null cost. Token counts are measured separately; list-price estimates are not billed costs.",
+    "fallback": "Conditional on extraction confidence below Settings.ocr_threshold; inspect provider, fallback_status and call telemetry per run."
+  }
+}

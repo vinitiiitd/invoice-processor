@@ -49,7 +49,10 @@ def test_missing_po_inferred_and_fuzzy_reference_match(decision_db):
         inferred = await ingest(decision_db,await fixture_extraction('inv_missing_po_09.pdf'))
         assert inferred.status == 'APPROVED'
         assert inferred.allocations[0].po_number == 'PO-2026-006'
-        fuzzy = await ingest(decision_db,await synthetic_extraction('FUZZY',po='po-2026-002'))
+        exact = await ingest(decision_db,await synthetic_extraction('CASE',po='po-2026-002'))
+        assert exact.status == 'APPROVED'
+        assert 'PO_EXACT_MATCH' in {reason['code'] for reason in exact.reasoning}
+        fuzzy = await ingest(decision_db,await synthetic_extraction('FUZZY',po='PO-2026-002A',quantity=2))
         assert fuzzy.status == 'APPROVED'
         assert 'PO_FUZZY_MATCH' in {reason['code'] for reason in fuzzy.reasoning}
     run(check())

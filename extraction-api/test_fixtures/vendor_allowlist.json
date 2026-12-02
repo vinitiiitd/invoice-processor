@@ -22,7 +22,13 @@
     "aliases": [
       "Metro Power",
       "Electricity Provider"
-    ]
+    ],
+    "expense_terms": [
+      "electricity",
+      "kWh",
+      "metered power"
+    ],
+    "non_po_currency": "USD"
   },
   {
     "vendor_id": "3d9e2a51-7c8f-5b23-8d45-444455556666",

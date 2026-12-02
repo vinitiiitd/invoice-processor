@@ -5,7 +5,7 @@ import re
 
 from sqlalchemy import or_, select
 
-from database import Invoice
+from database import Invoice, POLineItem, PurchaseOrder
 from validate import normalize_invoice_number
 
 
@@ -45,7 +45,7 @@ class DuplicateMatch:
 
 
 async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_hash,
-                           exclude_invoice_id=None, line_items=None):
+                           exclude_invoice_id=None, line_items=None, po_references=(), currency=None):
     norm_number = normalize(invoice_number)
     business_key = (Invoice.vendor_id == vendor_id) & (
         Invoice.normalized_invoice_number == norm_number)
@@ -60,11 +60,24 @@ async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_has
             Invoice.vendor_id == vendor_id,
             Invoice.total == amount,
         )
+        if currency:
+            near_query = near_query.where(Invoice.currency == currency)
         if exclude_invoice_id:
             near_query = near_query.where(Invoice.id != exclude_invoice_id)
         near_rows = list((await db.scalars(near_query.order_by(Invoice.created_at, Invoice.id))).all())
         incoming_sig = _line_signature(line_items)
+        current_pos = {p.upper() for p in po_references}
+        billed_full_line = False
+        if near_rows and incoming_sig and len(current_pos) == 1:
+            lines = await db.execute(select(POLineItem.description, POLineItem.qty_ordered)
+                                     .join(PurchaseOrder, POLineItem.po_id == PurchaseOrder.id)
+                                     .where(PurchaseOrder.po_number.in_(current_pos), PurchaseOrder.vendor_id == vendor_id))
+            ordered = {(re.sub(r'\s+', ' ', desc.strip().lower()), qty) for desc,qty in lines}
+            billed_full_line = all((desc, Decimal(qty)) in ordered for desc,qty,_,_ in incoming_sig)
         for row in near_rows:
+            prior_pos = {str(p).upper() for p in [row.po_number, *(item.get('po_number') for item in row.line_items)] if p}
+            if current_pos and prior_pos and current_pos.isdisjoint(prior_pos):
+                continue
             other = row.normalized_invoice_number
             shorter = min(len(norm_number), len(other))
             # Flag suffix/prefix variants (e.g. INV-101 vs INV-101-A) on the same date,
@@ -74,9 +87,15 @@ async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_has
                 and other != norm_number
                 and shorter >= 4
                 and (other.startswith(norm_number) or norm_number.startswith(other))
+                and not max((other,norm_number), key=len)[shorter:].isdigit()
             )
             same_lines = bool(incoming_sig) and incoming_sig == _line_signature(row.line_items)
-            if similar_number or same_lines:
+            # Repeated units on one date can be legitimate numbered installments.
+            # A changed date and identifier with the same charges inside a week is reviewable.
+            close_rebill = same_lines and 0 < abs((date - row.invoice_date).days) <= 7
+            unsupported_repeat = same_lines and not (current_pos or prior_pos) and date == row.invoice_date
+            settled_repeat = same_lines and billed_full_line and bool(prior_pos & current_pos)
+            if similar_number or close_rebill or unsupported_repeat or settled_repeat:
                 reason = (
                     f'Same vendor, total ({amount}), and date ({date}) as prior invoice '
                     f'{row.invoice_number} (run {row.request_id}).'

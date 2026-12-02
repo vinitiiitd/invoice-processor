@@ -174,8 +174,7 @@ failure stops the workflow rather than silently dropping the trail.
 
 Notify writes an idempotent internal outbox record, unique by request, revision,
 and status, to workflow_notifications. The webhook response and review queue are
-the active notification surfaces. **No email is sent.** Optional IMAP ingestion
-and sender replies are not enabled because no mailbox/SMTP credentials were supplied.
+the active notification surfaces. The optional email workflow processes every PDF attachment through the upload webhook and sends one status summary per originating message. Configure the IMAP credential on **AP Inbox (IMAP)** and the SMTP credential on **Reply with invoice status** in n8n. Set the verified sender address on that node and publish the workflow. For bootstrap imports use credential IDs `invoiceApMailbox` and `invoiceApSmtp`, `INVOICE_MAIL_FROM` and `N8N_ENABLE_EMAIL_INTAKE=true`. Existing installations import workflows only once by default. Export any editor changes before enabling `N8N_IMPORT_WORKFLOWS=always` for an upgrade, then restore its default. Delivery requires a working mailbox and SMTP account.
 They can later consume this same upload contract/outbox without changing posting.
 
 ## Tests
@@ -234,3 +233,6 @@ Docker-served UI also passed desktop/mobile layout checks.
 References: [n8n server CLI](https://docs.n8n.io/deploy/host-n8n/configure-n8n/use-the-command-line),
 [HTTP Request options](https://github.com/n8n-io/n8n/blob/master/packages/nodes-base/nodes/HttpRequest/V3/Description.ts),
 and the [Compose specification schema](https://github.com/compose-spec/compose-spec/blob/master/schema/compose-spec.json).
+
+
+A local round-trip used a disposable stack and isolated IMAP and SMTP mailboxes. One incoming email contained two previously processed fixture PDFs. The sender mailbox received one reply with both filenames and both `REJECTED_DUPLICATE` results. Provider-specific deliverability still requires a configured external mailbox.

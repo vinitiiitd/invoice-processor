@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_DOWN
 from difflib import SequenceMatcher
 import re
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from database import (DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation, POLineItem, PurchaseOrder,
                       TolerancePolicy, lock_purchase_orders)
@@ -68,37 +68,28 @@ async def resolve_lines(db,fields,vendor_id):
     by_id = {po.id:po for po in pos}
     selected,reasoning,flags = {},[],[]
     references = list(dict.fromkeys(fields.po_references + [l.po_number for l in fields.line_items if l.po_number]))
+    global_matches = (await db.scalars(select(PurchaseOrder).where(
+        func.upper(PurchaseOrder.po_number).in_([ref.upper() for ref in references])
+    ))).all() if references else []
     for reference in references:
-        exact = [po for po in pos if po.po_number == reference]
-        po = exact[0] if exact else unique_best(reference,pos,lambda p:p.po_number,0.93,0.03)
+        printed = [p for p in global_matches if p.po_number.upper() == reference.upper()]
+        po = printed[0] if len(printed) == 1 else None
+        if po and (po.vendor_id != vendor_id or po.currency != fields.currency):
+            code = 'PO_VENDOR_MISMATCH' if po.vendor_id != vendor_id else 'PO_CURRENCY_MISMATCH'
+            flags.append(code)
+            reasoning.append({'code': code, 'reference': reference, 'registered_vendor': po.vendor_name,
+                              'po_currency': po.currency, 'invoice_currency': fields.currency,
+                              'message': f'Printed PO {reference} belongs to {po.vendor_name} in {po.currency}.'})
+            continue
+        if not printed:
+            po = unique_best(reference,pos,lambda p:p.po_number,0.93,0.03)
         if po is None:
-            cross_po = await db.scalar(select(PurchaseOrder).where(PurchaseOrder.po_number == reference))
-            if cross_po is not None and cross_po.vendor_id != vendor_id:
-                flags.append('PO_VENDOR_MISMATCH')
-                reasoning.append({
-                    'code': 'PO_VENDOR_MISMATCH',
-                    'reference': reference,
-                    'po_number': cross_po.po_number,
-                    'registered_vendor': cross_po.vendor_name,
-                    'message': f'PO {cross_po.po_number} belongs to {cross_po.vendor_name}, not the invoice vendor.',
-                })
-            elif cross_po is not None and cross_po.currency != fields.currency:
-                flags.append('PO_CURRENCY_MISMATCH')
-                reasoning.append({
-                    'code': 'PO_CURRENCY_MISMATCH',
-                    'reference': reference,
-                    'po_number': cross_po.po_number,
-                    'po_currency': cross_po.currency,
-                    'invoice_currency': fields.currency,
-                    'message': f'PO {cross_po.po_number} is in {cross_po.currency}, not {fields.currency}.',
-                })
-            else:
-                flags.append('PO_NOT_FOUND_OR_AMBIGUOUS')
-                reasoning.append({'code':'PO_NOT_FOUND_OR_AMBIGUOUS','reference':reference})
-        else:
-            selected[reference] = po
-            reasoning.append({'code':'PO_EXACT_MATCH' if exact else 'PO_FUZZY_MATCH',
-                              'reference':reference,'po_number':po.po_number})
+            flags.append('PO_NOT_FOUND_OR_AMBIGUOUS')
+            reasoning.append({'code':'PO_NOT_FOUND_OR_AMBIGUOUS','reference':reference})
+            continue
+        selected[reference] = po
+        reasoning.append({'code':'PO_EXACT_MATCH' if po.po_number.upper() == reference.upper() else 'PO_FUZZY_MATCH',
+                          'reference':reference,'po_number':po.po_number})
     assignments = []
     for index,line in enumerate(fields.line_items):
         if any(getattr(line,k) is None for k in ('quantity','unit_price','line_total')):
@@ -216,12 +207,13 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
         override_id = next((pid for pid in proposed if po_by_id[pid].po_number == preview.po_number), None)
         if override_id is None:
             raise DecisionError('PO_NOT_IN_PREVIEW', 'The selected PO must match this invoice.', 422)
-        if preview.receipt_quantity is not None:
+        if preview.receipt_line_num is not None:
             receipt_key = (override_id, preview.receipt_line_num)
             if receipt_key not in quantities:
                 raise DecisionError('RECEIPT_LINE_NOT_IN_PREVIEW', 'Select a PO line matched to this invoice.', 422)
-            receipt_pos.add(override_id)
-            received[receipt_key] = preview.receipt_quantity
+            if preview.receipt_quantity is not None:
+                receipt_pos.add(override_id)
+                received[receipt_key] = preview.receipt_quantity
     policies = list((await db.scalars(select(TolerancePolicy).order_by(TolerancePolicy.min_deviation_pct,
                                                                     TolerancePolicy.tier))).all())
     status = Decision.APPROVED
@@ -255,7 +247,10 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
             flags.append('QUANTITY_EXCEEDS_RECEIVED')
             reasoning.append({'code':'QUANTITY_EXCEEDS_RECEIVED','po_number':po_by_id[key[0]].po_number,
                 'line_num':key[1],'qty_received':str(received[key]),'proposed_qty_invoiced':str(proposed_qty)})
-        if proposed_qty > line.qty_ordered:
+        ordered = line.qty_ordered
+        if (preview and preview.ordered_quantity is not None and key == (override_id, preview.receipt_line_num)):
+            ordered = preview.ordered_quantity
+        if proposed_qty > ordered:
             flags.append('QUANTITY_EXCEEDS_ORDERED')
             reasoning.append({
                 'code': 'QUANTITY_EXCEEDS_ORDERED',
@@ -263,11 +258,11 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
                 'line_num': key[1],
                 'already_invoiced_qty': str(prior_qty),
                 'incoming_qty': str(quantity),
-                'qty_ordered': str(line.qty_ordered),
+                'qty_ordered': str(ordered),
                 'proposed_qty_invoiced': str(proposed_qty),
                 'message': (
                     f'PO line {key[1]} ({line.description}) already has {prior_qty} of '
-                    f'{line.qty_ordered} ordered units billed; incoming {quantity} exceeds ordered quantity.'
+                    f'{ordered} ordered units billed; incoming {quantity} exceeds ordered quantity.'
                 ),
             })
         elif prior_qty > 0:
@@ -277,11 +272,11 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
                 'line_num': key[1],
                 'already_invoiced_qty': str(prior_qty),
                 'incoming_qty': str(quantity),
-                'remaining_ordered_qty': str(line.qty_ordered - prior_qty),
-                'qty_ordered': str(line.qty_ordered),
+                'remaining_ordered_qty': str(ordered - prior_qty),
+                'qty_ordered': str(ordered),
                 'message': (
                     f'PO line {key[1]} ({line.description}) had {prior_qty} units already billed; '
-                    f'this invoice bills {quantity} within the {line.qty_ordered} ordered.'
+                    f'this invoice bills {quantity} within the {ordered} ordered.'
                 ),
             })
     for po_id in sorted(bundled_pos, key=str):
@@ -302,7 +297,11 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
         reasoning = [r for r in reasoning if r.get('code') not in {'LINE_NOT_IN_PO_OR_AMBIGUOUS'}]
         max_non_po = D(str(vendor_policy.get('max_non_po_amount', '0')))
         category = vendor_policy.get('expense_category', 'Utility / Service')
-        if validation.passed and fields.total <= max_non_po:
+        policy_currency = vendor_policy.get('non_po_currency', 'USD')
+        terms = vendor_policy.get('expense_terms') or [category]
+        qualified = all(any(re.search(r'\b' + re.escape(term.strip()) + r'\b', line.description, re.I)
+                            for term in terms if term.strip()) for line in fields.line_items)
+        if validation.passed and fields.total <= max_non_po and fields.currency == policy_currency and qualified:
             non_po_approved = True
             status = max(status, Decision.APPROVED_WITH_NOTES, key=SEVERITY.__getitem__)
             reasoning.append({
@@ -317,7 +316,8 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
                 'code': 'NON_PO_APPROVAL_REQUIRED',
                 'expense_category': category,
                 'max_non_po_amount': str(max_non_po),
-                'message': f'Non-PO {category} invoice exceeds limit ({max_non_po}) and requires manager approval.',
+                'message': f'Verify eligible {category} charges and the {policy_currency} {max_non_po} cap.',
+                'category_matched': qualified, 'policy_currency': policy_currency, 'invoice_currency': fields.currency,
             })
     if (status == Decision.APPROVED_WITH_NOTES and review_action != 'approve'
             and any(a.deviation_pct > 0 for a in allocations)):
@@ -342,6 +342,9 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
             })
     if not validation.passed:
         status = Decision.REJECTED
+    elif 'SUSPECTED_DUPLICATE' in flags:
+        # Resolve the possible re-bill before applying a second charge to the PO.
+        status = Decision.NEEDS_REVIEW
     elif flags or (not proposed and not non_po_approved) or confidence < 0.75:
         status = max(status,Decision.NEEDS_REVIEW,key=SEVERITY.__getitem__)
     if confidence < 0.75:

@@ -123,7 +123,7 @@ def main():
         (invoices / filename).write_bytes(data)
         manifest.append({
             'filename': filename,
-            'request_id': str(uuid.uuid5(uuid.NAMESPACE_URL, f'edge-case/{index}/{filename}')),
+            'request_id': str(uuid.UUID(bytes=hashlib.sha256(filename.encode()).digest()[:16], version=4)),
             'sha256': hashlib.sha256(data).hexdigest(),
             'expected_business_decision': expected,
             'summary': summary,

@@ -49,7 +49,7 @@ def test_vendor_alias_passes_validation_and_scores_po_candidates():
     assert signals.po_match_quality == 1.0
 
 
-def test_approve_vendor_persists_to_upload_dir_allowlist(tmp_path, monkeypatch):
+def test_approve_vendor_persists_in_master_and_audit(decision_db, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from main import app
 
@@ -64,7 +64,7 @@ def test_approve_vendor_persists_to_upload_dir_allowlist(tmp_path, monkeypatch):
     })
     assert resp.status_code == 200, resp.text
     assert resp.json()['already_exists'] is False
-    vendors, _ = reference_data()
+    vendors = client.get('/dashboard/vendors').json()['items']
     resolved, kind, _ = resolve_vendor('East Repair Inc.', vendors)
     assert resolved is not None and kind == 'exact'
     assert resolved['po_mandatory'] is False

@@ -54,6 +54,16 @@ class Workflow:
             "user_id:'n8n:'+String($execution.id),before_json:{file_hash:c.file_hash||null},after_json:{route:c.route,http_status:c.http_status,status:c.decision?.status,"+\
             "revision:c.decision?.revision,attempt:c.extract_attempt||0,polls:c.polls||0,wait_seconds:c.wait_seconds,changed_fields:Object.keys(c.review?.corrections||{}),"+\
             "review_action:c.review?.action,error:c.error||null}})"
+        details = {
+            'FILE_VALIDATION': 'page_count:c.page_count',
+            'HASH_DUPLICATE_CHECK': 'hash_result:c.route',
+            'EXTRACT': 'method:c.extraction?.extraction_method,confidence:c.extraction?.extraction_confidence,fallback:c.extraction?.fallback_status',
+            'VALIDATE': 'passed:c.validation?.passed,issues:c.validation?.issues?.slice(0,30)',
+            'BUSINESS_DUPLICATE_CHECK': 'duplicate_check:c.duplicate_check',
+            'MATCH_DECIDE': 'reason_codes:c.decision?.reasoning?.slice(0,100).map(r=>r.code),allocations:c.decision?.allocations?.slice(0,15).map(a=>[a.po_number,a.amount,a.posted])',
+        }
+        if stage in details:
+            body = body.replace('error:c.error||null', details[stage]+',error:c.error||null')
         body = body.replace('c.',"$('"+source+"').last().json.")
         # n8n's expression splitter treats adjacent closing braces as a delimiter.
         body = body.replace('}}','} }')
@@ -210,27 +220,7 @@ def email_intake_workflow(webhook_url='http://127.0.0.1:5678/webhook/invoice-upl
     )
     extract_pdfs = w.code(
         'Extract PDF Attachments',
-        "const crypto = require('crypto');\n"
-        "const items = $input.all();\n"
-        "const out = [];\n"
-        "for (let i = 0; i < items.length; i++) {\n"
-        "  const item = items[i];\n"
-        "  const binaries = item.binary || {};\n"
-        "  for (const [key, meta] of Object.entries(binaries)) {\n"
-        "    const name = String(meta.fileName || key || 'invoice.pdf');\n"
-        "    const isPdf = meta.mimeType === 'application/pdf' || name.toLowerCase().endsWith('.pdf');\n"
-        "    if (!isPdf) continue;\n"
-        "    const buf = await this.helpers.getBinaryDataBuffer(i, key);\n"
-        "    out.push({json: {\n"
-        "      request_id: crypto.randomUUID(),\n"
-        "      filename: name.slice(0, 255),\n"
-        "      file_base64: buf.toString('base64'),\n"
-        "      email_from: item.json?.from || null,\n"
-        "      email_subject: item.json?.subject || null,\n"
-        "    }});\n"
-        "  }\n"
-        "}\n"
-        "return out;",
+        (ROOT/'code'/'email_attachments.js').read_text(),
     )
     w.connect(imap, extract_pdfs)
     submit = w.http(
@@ -241,18 +231,15 @@ def email_intake_workflow(webhook_url='http://127.0.0.1:5678/webhook/invoice-upl
     w.connect(extract_pdfs, submit)
     format_result = w.code(
         'Format Intake Outcome',
-        "const r = $input.first().json;\n"
-        "const b = r.body ?? r;\n"
-        "return [{json: {\n"
-        "  request_id: b.request_id || null,\n"
-        "  status: b.status || 'ERROR',\n"
-        "  review_url: b.review_url || null,\n"
-        "  notification_id: b.notification_id || null,\n"
-        "  reasoning: b.reasoning || [],\n"
-        "  error: b.error || null,\n"
-        "}}];",
+        (ROOT/'code'/'email_outcomes.js').read_text(),
     )
     w.connect(submit, format_result)
+    reply = w.node('Reply with invoice status','emailSend',{
+        'fromEmail':'invoice-intake@example.invalid','toEmail':'={{ $json.sender }}',
+        'subject':'Invoice processing status','emailFormat':'text','text':'={{ $json.summary }}',
+        'options':{'appendAttribution':False}}, 2.1,
+        credentials={'smtp':{'id':'invoiceApSmtp','name':'Invoice AP SMTP'}})
+    w.connect(format_result, reply)
     return w.export()
 
 

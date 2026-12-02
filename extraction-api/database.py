@@ -183,6 +183,36 @@ class WorkflowNotification(Identified,Created,Base):
     payload: Mapped[dict] = mapped_column(JSONB)
 
 
+class ApprovedVendor(Base):
+    __tablename__ = 'approved_vendor_overrides'
+    vendor_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    name_key: Mapped[str] = mapped_column(Text, unique=True)
+    policy: Mapped[dict] = mapped_column(JSONB)
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+async def master_vendors(db):
+    from config import reference_vendors
+    merged = {v['vendor_id']: v for v in reference_vendors()}
+    for policy in (await db.scalars(select(ApprovedVendor.policy))).all():
+        merged[policy['vendor_id']] = policy
+    return list(merged.values())
+
+
+async def live_reference_data(db):
+    vendors = await master_vendors(db)
+    rows = await db.execute(select(PurchaseOrder.po_number, PurchaseOrder.vendor_id,
+                                   PurchaseOrder.currency, POLineItem.description)
+                            .outerjoin(POLineItem, POLineItem.po_id == PurchaseOrder.id))
+    orders = {}
+    for number, vendor_id, currency, description in rows:
+        order = orders.setdefault(number, {'po_number': number, 'vendor_id': str(vendor_id),
+                                           'currency': currency, 'line_items': []})
+        if description is not None:
+            order['line_items'].append({'description': description})
+    return vendors, list(orders.values())
+
+
 class Database:
     def __init__(self,url):
         if url.startswith('postgresql://'):

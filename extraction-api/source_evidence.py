@@ -40,7 +40,7 @@ def locate(value, pages, label=None):
             # Do not fabricate a box spanning unrelated rows or page columns.
             if max(word['top'] for word in group)-min(word['top'] for word in group) > 8:
                 continue
-            if label and not any(normalize(word['text']) == label and
+            if label and not any(normalize(word['text']) in label and
                     abs(word['top']-group[0]['top']) < 6 and word['x0'] < group[0]['x0'] for word in words):
                 continue
             found.append(SourceEvidence(page=page_number,
@@ -55,12 +55,16 @@ def map_source_evidence(fields, pages):
     evidence = {}
     for field in ('vendor_name','customer_name','invoice_number','invoice_date','currency',
                   'subtotal','tax','discount','shipping','total'):
-        matches = locate(getattr(fields,field),pages,label=field if field in {'subtotal','tax','total'} else None)
+        anchors = {'subtotal': {'subtotal', 'net'}, 'tax': {'tax','vat','gst'}, 'total': {'total','due','payable'}}
+        matches = locate(getattr(fields,field), pages, label=anchors.get(field))
         if matches:
             evidence[field] = matches
     for index,line in enumerate(fields.line_items):
         prefix = f'line_items.{index}'
         descriptions = locate(line.description,pages)
+        repeated = [i for i, item in enumerate(fields.line_items) if item.description == line.description]
+        if len(repeated) > 1:
+            descriptions = [descriptions[repeated.index(index)]] if len(descriptions) == len(repeated) else []
         if descriptions:
             evidence[prefix+'.description'] = descriptions
         for field in ('quantity','unit_price','line_total','po_number'):
@@ -68,7 +72,8 @@ def map_source_evidence(fields, pages):
             matches = [match for match in matches if any(match.page == description.page and
                 abs(match.bbox[1]-description.bbox[1]) < (25 if field == 'po_number' else 20)
                 for description in descriptions)]
-            if matches:
+            # Equal unit and extended prices can occupy different cells on the same row.
+            if len(matches) == 1:
                 evidence[prefix+'.'+field] = matches
         if descriptions:
             evidence.setdefault('line_items',[]).extend(descriptions)
@@ -77,3 +82,23 @@ def map_source_evidence(fields, pages):
         if matches:
             evidence[f'po_references.{index}'] = matches
     return evidence
+
+
+def retain_verified_evidence(evidence, before, after):
+    """Keep only links which still describe the corresponding field on the same line."""
+    retained = {}
+    for key, boxes in evidence.items():
+        field, *path = key.split('.')
+        if field == 'line_items' and len(path) == 2:
+            index, column = int(path[0]), path[1]
+            if index >= min(len(before.line_items), len(after.line_items)):
+                continue
+            old, new = before.line_items[index], after.line_items[index]
+            if old.description == new.description and getattr(old, column) == getattr(new, column):
+                retained[key] = boxes
+        elif field != 'line_items' and getattr(before, field, None) == getattr(after, field, None):
+            retained[key] = boxes
+    descriptions = [box for key, boxes in retained.items() if key.endswith('.description') for box in boxes]
+    if descriptions:
+        retained['line_items'] = descriptions
+    return retained

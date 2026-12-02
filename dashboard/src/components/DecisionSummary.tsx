@@ -26,6 +26,7 @@ export default function DecisionSummary({decision}: {decision: Decision}) {
         <div>
           <strong>{reasonTitle(reason)}</strong>
           <p>{String(reason.message || reason.reason || reason.detail || 'Recorded policy check')}</p>
+          {typeof reason.existing_request_id === 'string' && <Link href={'/invoice/'+reason.existing_request_id}>Open prior invoice submission</Link>}
           <details><summary>Check data</summary><JsonBlock value={reason}/></details>
         </div>
       </div>)}

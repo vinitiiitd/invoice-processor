@@ -20,10 +20,10 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from starlette.concurrency import run_in_threadpool
 
-from config import ROOT, Settings, reference_data
+from config import ROOT, Settings
 from database import (AuditLog, DecisionError, Invoice, InvoiceRequest, WorkflowNotification,
-                      advisory_lock, get_db, transaction)
-from decision_service import decide_request, persist_extraction
+                      advisory_lock, get_db, master_vendors, transaction)
+from decision_service import decide_request, persist_extraction, prior_file_request
 from duplicate_detect import check_duplicates
 from extract_pdf import read_pdf
 from models import DecisionRevalidateRequest, ExtractionResult, Model
@@ -163,14 +163,12 @@ async def check_hash(payload: HashPayload,db=Depends(get_db)):
             if (datetime.now(timezone.utc)-row.updated_at).total_seconds() >= 120:
                 return {'kind':'new','reclaim_expired_lease':True}
             return {'kind':'processing','retry_after':2}
-        existing = await session.scalar(select(Invoice).where(Invoice.file_hash==payload.file_hash)
-                                        .order_by(Invoice.created_at,Invoice.id).limit(1))
-        if existing:
-            owner = await session.get(InvoiceRequest,existing.request_id)
-            if owner and owner.response_json.get('extraction'):
-                extraction = ExtractionResult.model_validate(owner.response_json['extraction'])
-                extraction.request_id = payload.request_id
-                return {'kind':'exact_duplicate','extraction':extraction}
+        owner = await prior_file_request(session, payload.file_hash, payload.request_id)
+        if owner and owner.response_json.get('extraction'):
+            extraction = ExtractionResult.model_validate(owner.response_json['extraction'])
+            extraction.request_id = payload.request_id
+            extraction.llm_calls = []  # No provider was contacted for this new request.
+            return {'kind':'exact_duplicate','extraction':extraction}
         return {'kind':'new'}
     outcome = await transaction(db,inspect)
     if outcome['kind'] == 'idempotency_conflict':
@@ -188,7 +186,7 @@ async def check_hash(payload: HashPayload,db=Depends(get_db)):
 @router.post('/workflow/validate',dependencies=[Depends(require_workflow_token)])
 async def validate_stage(payload: RequestPayload,db=Depends(get_db)):
     _,extraction = await stored_extraction(db,payload.request_id)
-    vendors,_ = reference_data()
+    vendors = await master_vendors(db)
     return validate_invoice(extraction.fields,vendors)
 
 
@@ -196,12 +194,13 @@ async def validate_stage(payload: RequestPayload,db=Depends(get_db)):
 async def duplicate_stage(payload: RequestPayload,db=Depends(get_db)):
     row,extraction = await stored_extraction(db,payload.request_id)
     fields = extraction.fields
-    vendors,_ = reference_data()
+    vendors = await master_vendors(db)
     vendor, _, _ = resolve_vendor(fields.vendor_name, vendors)
     if vendor is None or fields.invoice_number is None or fields.total is None or fields.invoice_date is None:
         return {'checked':False,'reason':'UNRESOLVED_REQUIRED_FIELDS'}
     existing = await check_duplicates(db,UUID(vendor['vendor_id']),fields.invoice_number,
-        fields.total,fields.invoice_date,row.file_hash,row.invoice_id)
+        fields.total,fields.invoice_date,row.file_hash,row.invoice_id, fields.line_items,
+        fields.po_references + [l.po_number for l in fields.line_items if l.po_number], fields.currency)
     return {'checked':True,'existing_invoice_id':existing.existing.id if existing.existing else None,
             'conflicts':existing.conflicts,'advisory_only':True}
 

@@ -63,9 +63,10 @@ function ReplayForm({invoice, decision, onResolved}: {invoice: Invoice; decision
     if (kind === 'purchase-order') {
       payload.po_number = po;
       if (value('authorized')) payload.po_authorized_amount = value('authorized');
-      if (value('received')) {
+      if (value('received') || value('ordered')) {
         payload.receipt_line_num = Number(value('receipt_line'));
-        payload.receipt_quantity = value('received');
+        if (value('received')) payload.receipt_quantity = value('received');
+        if (value('ordered')) payload.ordered_quantity = value('ordered');
       }
     } else {
       const corrections: Partial<Fields> = {};
@@ -116,6 +117,7 @@ function ReplayForm({invoice, decision, onResolved}: {invoice: Invoice; decision
           <label>Receipt line<select name="receipt_line" key={po}>
             {lines?.map(line => <option key={line.line_num} value={line.line_num}>PO line {line.line_num}</option>)}
           </select></label>
+          <label>Proposed ordered quantity<input name="ordered" inputMode="decimal" placeholder="Keep current order"/></label>
           <label>Proposed total received quantity<input name="received" inputMode="decimal" placeholder="Keep current receipts"/></label>
         </> : <>
           {Object.entries(fields).map(([key, name]) => <label key={key}>{name}

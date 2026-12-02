@@ -16,7 +16,7 @@ export const submitReview=(payload:ReviewSubmission)=>api<Decision>('review',{me
 export const getStats=()=>api<Stats>('stats');
 export const getPurchaseOrders=()=>api<{items:PurchaseOrderItem[]}>('purchase-orders');
 export const importPurchaseOrders=(csvText:string)=>api<POImportResult>('purchase-orders/import',{method:'POST',body:JSON.stringify({csv_text:csvText})});
-export const approveVendor=(payload:{vendor_name:string;po_mandatory?:boolean;expense_category?:string;max_non_po_amount?:string})=>api<{vendor:AllowlistedVendor;already_exists:boolean}>('vendors/approve',{method:'POST',body:JSON.stringify(payload)});
+export const approveVendor=(payload:{request_id?:string;expense_terms?:string[];vendor_name:string;po_mandatory?:boolean;expense_category?:string;max_non_po_amount?:string})=>api<{vendor:AllowlistedVendor;already_exists:boolean}>('vendors/approve',{method:'POST',body:JSON.stringify(payload)});
 export const getVendors=()=>api<{items:AllowlistedVendor[]}>('vendors');
 export const getRunStatus=(id:string)=>api<RunStatus>('workflow/status/'+id);
 export const replayDecision=(scenario:ReplayScenario)=>api<ReplayResult>('replay',{method:'POST',body:JSON.stringify(scenario)});

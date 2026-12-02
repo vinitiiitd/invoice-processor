@@ -236,8 +236,7 @@ def generate(destination):
         manifest.append(entry)
     for name, value in [('ground_truth.json', truth), ('po_dataset.json', pos),
                         ('gr_dataset.json', receipts), ('manifest.json', manifest),
-                        ('vendor_allowlist.json', [{'vendor_id': ACME, 'vendor_name': 'Acme Corporation',
-                                                    'aliases': ['Acme Corp', 'Acme Corp.', 'ACME']}])]:
+                        ('vendor_allowlist.json', json.loads((ROOT/'vendor_allowlist.json').read_text()))]:
         (destination/name).write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
     print(f'Generated {len(truth)} PDFs, {len(pos)} POs, {len(receipts)} receipts in {destination}')
 

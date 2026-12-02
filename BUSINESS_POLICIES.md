@@ -225,3 +225,12 @@ JSON line and signal schemas are application-validated; database CHECK constrain
 ensure container types only. Authorization, append-only audit permissions, allowlist
 management, transaction orchestration, and worker recovery belong to later runtime
 implementation, not this schema bootstrap.
+
+
+## Procurement and review controls
+
+- A printed PO is looked up across the order register before fuzzy matching. An exact reference with a different supplier or currency blocks posting. A multi-PO bill follows the strictest applicable PO tolerance, including rejection above 5%.
+- Without a PO, a vendor-specific exception requires a matching policy currency, an amount within its cap, and eligible expense terms on every line. The demo electricity policy covers electricity, kWh and metered power up to USD 5,000.
+- An identical PDF can link to an earlier review request even before a canonical invoice exists. For near duplicates, distinct explicit orders and currencies are considered separately. Short-interval repeated line charges, changes to an invoice-number suffix, and a repeat bill for a whole ordered line can trigger human review. Reviewers can clear a similarity flag. Quantity, cumulative amount and supplier controls still apply.
+- The printed issue date must be identifiable independently from service, due or delivery dates. Tax-inclusive invoices can show net or gross lines and a separately disclosed included tax. Review revisions retain source highlights on unchanged fields and line cells.
+- Batch intake processes up to three uploads at a time. Each selected file has its own request ID. A failed row retries that ID. Vendor onboarding records its policy and reviewer audit event together in PostgreSQL.

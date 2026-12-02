@@ -57,9 +57,11 @@ def normalize_invoice_number(value):
 def effective_amounts(fields: InvoiceFields):
     """For tax-inclusive/embedded invoices, derive missing subtotal/tax from total without inventing separate tax."""
     if fields.tax_mode == 'embedded' and fields.total is not None:
-        subtotal = fields.subtotal if fields.subtotal is not None else fields.total
-        tax = fields.tax if fields.tax is not None else Decimal('0.00')
-        return subtotal, tax
+        tax = fields.tax or Decimal('0')
+        gross = fields.total + (fields.discount or 0) - (fields.shipping or 0)
+        # Persist the net subtotal even if the printed subtotal is gross.
+        net = gross - tax
+        return (net if fields.subtotal is None or fields.subtotal == gross else fields.subtotal), tax
     return fields.subtotal, fields.tax
 
 
@@ -80,7 +82,10 @@ def arithmetic_consistent(fields: InvoiceFields) -> bool:
             return False
         subtotal += line.line_total
     effective_subtotal, effective_tax = effective_amounts(fields)
-    return (abs(subtotal - effective_subtotal) <= Decimal('0.01')
+    line_subtotals = [effective_subtotal]
+    if fields.tax_mode == 'embedded':
+        line_subtotals.append(effective_subtotal + effective_tax)
+    return (any(abs(subtotal - expected) <= Decimal('0.01') for expected in line_subtotals)
             and abs(effective_subtotal - (fields.discount or Decimal(0))
                     + (fields.shipping or Decimal(0)) + effective_tax - fields.total) <= Decimal('0.01'))
 
@@ -89,7 +94,7 @@ def validate_invoice(fields: InvoiceFields, vendors: list[dict], today=None, exp
     issues = []
     def add(code, field, message):
         issues.append(Issue(code=code, field=field, message=message))
-    buyer_target = expected_buyer if expected_buyer is not None else os.getenv('EXPECTED_BUYER_NAME')
+    buyer_target = expected_buyer if expected_buyer is not None else os.getenv('EXPECTED_BUYER_NAME', 'Zamp Technologies')
     if buyer_target and fields.customer_name and normalize_name(fields.customer_name) != normalize_name(buyer_target):
         add('WRONG_BUYER', 'customer_name', f'Invoice buyer does not match {buyer_target}.')
     effective_subtotal, effective_tax = effective_amounts(fields)

@@ -56,6 +56,7 @@ const statePath=path.join(output,'requests.json'),mode=process.argv[2];
   await page.getByRole('button',{name:'Preview decision'}).click();
   const hypothetical=page.locator('.replay-outcome').filter({has:page.getByRole('heading',{name:'Hypothetical decision'})});
   await hypothetical.getByText('quantity exceeds received',{exact:false}).waitFor();
+  await page.getByLabel('Proposed ordered quantity').fill('103');
   await page.getByLabel('Proposed total received quantity').fill('103');
   await page.getByRole('button',{name:'Preview decision'}).click();
   await hypothetical.getByText('approved',{exact:true}).waitFor();
@@ -116,6 +117,47 @@ const statePath=path.join(output,'requests.json'),mode=process.argv[2];
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),route+' overflows viewport');
    await page.screenshot({path:path.join(output,route==='/'?'mobile-upload.png':route.includes('history')?'mobile-history.png':'mobile-review.png'),fullPage:true});
   }
+ }
+ if(mode==='batch-retry'){
+  const files=JSON.parse(fs.readFileSync(path.join(fixtures,'manifest.json'))).slice(0,10);
+  const attempts=new Map();
+  let active=0, peak=0;
+  const failOnce=files[0].filename;
+  await page.route('**/api/upload', async route=>{
+   const body=route.request().postDataJSON(), ids=attempts.get(body.filename)||[];
+   ids.push(body.request_id);
+   attempts.set(body.filename,ids);
+   if(body.filename===failOnce && ids.length===1) {
+    await route.abort('connectionreset');
+    return;
+   }
+   active++;
+   peak=Math.max(peak,active);
+   try {const response=await route.fetch({timeout:240000});await route.fulfill({response});}
+   finally {active--;}
+  });
+  await page.goto(base);
+  // A legal trailing PDF comment makes the scan and digital PDFs exercise fresh extraction.
+  await page.getByLabel('Invoice PDF',{exact:true}).setInputFiles(files.map(file=>({
+   name:file.filename, mimeType:'application/pdf',
+   buffer:Buffer.concat([fs.readFileSync(path.join(fixtures,'invoices',file.filename)),Buffer.from('\n% batch transport test\n')]),
+  })));
+  await page.getByRole('button',{name:'Process 10 invoices',exact:true}).click();
+  await page.getByRole('button',{name:'Batch finished with errors'}).waitFor({timeout:300000});
+  const detail=page.getByRole('link',{name:'View detail',exact:true});
+  assert.equal(await detail.count(),9);
+  await page.getByRole('button',{name:'Retry this file'}).click();
+  await page.getByRole('button',{name:'Decision received',exact:true}).waitFor({timeout:240000});
+  assert.equal(await detail.count(),10);
+  assert.equal(attempts.size,10);
+  assert.equal(new Set(await detail.evaluateAll(links=>links.map(link=>link.href))).size,10);
+  assert(peak>1 && peak<=3,'Concurrent uploads: '+peak);
+  for(const [name,ids] of attempts){
+   assert.equal(ids.length,name===failOnce?2:1,name);
+   assert.equal(new Set(ids).size,1,'Retry must keep the original invoice request ID');
+  }
+  const expected=errors.findIndex(message=>message.includes('ERR_CONNECTION_RESET'));
+  if(expected>=0) errors.splice(expected,1);
  }
  assert.deepEqual(errors,[],'Browser JavaScript errors');const closeTimer=setTimeout(()=>{console.error('Browser shutdown timed out');process.exit(1)},30000);closeTimer.unref();await browser.close();clearTimeout(closeTimer);console.log('PASS',mode);
 })().catch(e=>{console.error(e);process.exit(1)});

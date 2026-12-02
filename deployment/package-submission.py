@@ -1,20 +1,25 @@
 """Export source without secrets, runtime state, dependencies or recordings."""
 import hashlib
+import os
 from pathlib import Path
 import zipfile
 
 root=Path(__file__).resolve().parents[1]
 out=root/'demo/invoice-processor-source.zip'
 excluded={'.git','.secrets','backups','tmp','.venv','node_modules','.next',
-          '__pycache__','.pytest_cache','test-results'}
+          '__pycache__','.pytest_cache','test-results','output'}
 files=[]
-for path in sorted(root.rglob('*')):
-    relative=path.relative_to(root)
-    if not path.is_file() or path.is_symlink() or excluded.intersection(relative.parts):
-        continue
-    if (path.name.startswith('.env') and path.name!='.env.example') or path.name==out.name+'.sha256' or path.suffix in {'.pyc','.tsbuildinfo','.mp4','.aiff','.wav','.zip'}:
-        continue
-    files.append(path)
+for directory, subdirs, names in os.walk(root):
+    subdirs[:] = sorted(name for name in subdirs if name not in excluded)
+    for name in sorted(names):
+        path = Path(directory)/name
+        if path.is_symlink() or not path.is_file() or name=='.DS_Store':
+            continue
+        if name.startswith('.env') and name!='.env.example':
+            continue
+        if name==out.name+'.sha256' or path.suffix in {'.pyc','.tsbuildinfo','.mp4','.aiff','.wav','.zip'}:
+            continue
+        files.append(path)
 # Check credentials even when runtime secrets are separate from .env.
 secret_names={'POSTGRES_PASSWORD','WORKFLOW_API_TOKEN','REVIEW_PASSWORD','N8N_ENCRYPTION_KEY',
               'ANTHROPIC_API_KEY','NVIDIA_API_KEY','DATABASE_URL'}

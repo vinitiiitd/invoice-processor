@@ -85,8 +85,14 @@ async def improve_extraction(result, raw_text, vendors, pos, settings, client=No
             else:
                 async with anthropic.AsyncAnthropic(timeout=settings.llm_timeout,max_retries=0) as active:
                     fields = await request(active)
+        for key in ('customer_name', 'vendor_tax_id', 'bank_account'):
+            if getattr(result.fields, key):
+                setattr(fields, key, getattr(result.fields, key))
         if fields.tax_mode is None and result.fields.tax_mode == 'embedded':
             fields.tax_mode = 'embedded'
+        if result.fields.invoice_date is None and fields.invoice_date is not None:
+            from extract_pdf import parse_text
+            fields.invoice_date = parse_text(raw_text).invoice_date
         signals, score = score_fields(fields,vendors,pos,result.confidence_signals.ocr_mean_confidence)
         # Prefer neither more confident hallucinations nor a locally invalid replacement.
         validation = validate_invoice(fields,vendors)

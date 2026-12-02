@@ -54,6 +54,31 @@ export default function UploadPage() {
     setError(null);
   }
 
+  async function submitItem(item: BatchItem) {
+    const update = (values: Partial<BatchItem>) => setBatch(prev => prev.map(row =>
+      row.requestId === item.requestId ? {...row, ...values} : row));
+    update({status: 'processing', error: undefined});
+    try {
+      const decision = await uploadInvoice({request_id: item.requestId, filename: item.file.name,
+        file_base64: await readBase64(item.file)});
+      update({status: 'done', decision});
+    } catch (err) {
+      update({status: 'error', error: err instanceof Error ? err.message : 'Upload failed'});
+    }
+  }
+
+  function refreshResults() {
+    for (const key of ['stats','history','purchase-orders','review-queue']) {
+      client.invalidateQueries({queryKey: [key]});
+    }
+  }
+
+  async function retryItem(item: BatchItem) {
+    setBusy(true);
+    try { await submitItem(item); refreshResults(); }
+    finally { setBusy(false); }
+  }
+
   async function process() {
     if (files.length === 0) return;
     if (files.length === 1) {
@@ -85,7 +110,7 @@ export default function UploadPage() {
       key: `${file.name}-${idx}`,
       file,
       requestId: crypto.randomUUID(),
-      status: 'processing',
+      status: 'queued',
     }));
     setBatch(items);
     setRequestId(items[0].requestId);
@@ -93,25 +118,12 @@ export default function UploadPage() {
     setError(null);
     setBusy(true);
     try {
-      await Promise.all(
-        items.map(async (item, idx) => {
-          try {
-            const base64 = await readBase64(item.file);
-            const decision = await uploadInvoice({
-              request_id: item.requestId,
-              file_base64: base64,
-              filename: item.file.name,
-            });
-            setBatch(prev => prev.map((row, i) => (i === idx ? {...row, status: 'done', decision} : row)));
-          } catch (err) {
-            const message = err instanceof Error ? err.message : 'Upload failed';
-            setBatch(prev => prev.map((row, i) => (i === idx ? {...row, status: 'error', error: message} : row)));
-          }
-        }),
-      );
-      client.invalidateQueries({queryKey: ['stats']});
-      client.invalidateQueries({queryKey: ['history']});
-      client.invalidateQueries({queryKey: ['purchase-orders']});
+      const waiting = items.values();
+      async function worker() {
+        for (const item of waiting) await submitItem(item);
+      }
+      await Promise.all(Array.from({length: Math.min(3, items.length)}, worker));
+      refreshResults();
     } finally {
       setBusy(false);
     }
@@ -202,6 +214,9 @@ export default function UploadPage() {
                           <Link className="text-button" href={'/invoice/' + state.requestId}>View detail</Link>
                         </>
                       )}
+                      {state?.status === 'error' && <button type="button" className="button secondary" disabled={busy}
+                        onClick={() => retryItem(state)}>Retry this file</button>}
+                      {state?.status === 'queued' && <span>Queued</span>}
                       {state?.status === 'processing' && <span className="spinner"/>}
                       {!state && !busy && (
                         <button
@@ -230,7 +245,7 @@ export default function UploadPage() {
               {busy ? (
                 <><span className="spinner"/> Processing {files.length > 1 ? `${files.length} invoices` : 'invoice'}</>
               ) : result || batchComplete ? (
-                'Decision received'
+                batch.some(item => item.status === 'error') ? 'Batch finished with errors' : 'Decision received'
               ) : error && requestId ? (
                 'Retry same request'
               ) : files.length > 1 ? (

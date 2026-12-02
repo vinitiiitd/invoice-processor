@@ -12,8 +12,7 @@ An LLM never authorizes a payment or writes allocations.
 Replay checks a corrected invoice or a hypothetical PO amendment or receipt
 quantity against the same rules as approval. The preview uses a read-only
 snapshot of current procurement data. For the split PO, raising the authorization
-from 10,000 to 10,300 clears the amount check, while 100 received units still
-block the proposed cumulative 103 units. Previewing 103 received clears both.
+from 10,000 to 10,300 clears the amount check, while 100 ordered and 100 received each block the proposed 103 units. Set both quantities to 103 in the preview to clear the remaining blockers.
 The live PO stays at 6,600 posted. A real review revalidates against current
 records before posting.
 
@@ -47,9 +46,7 @@ Matching, duplicate handling and revalidation run in serializable PostgreSQL
 transactions. PO rows are locked with SELECT FOR UPDATE in a stable order.
 Posting the invoice, allocations and cumulative amounts is atomic. Serialization
 failures are retried with bounded jitter. Persistent request UUIDs and database
-constraints prevent retries from becoming another invoice. Only short extraction
-lease operations use READ COMMITTED, protected by UUID advisory/row locks; they
-do not post money. Real PostgreSQL concurrency tests observed no double posting.
+constraints prevent retries from becoming another invoice. Extraction leases use READ COMMITTED with request locks. Vendor onboarding uses a separate transaction and a normalized-name lock. PO posting uses SERIALIZABLE. Real PostgreSQL concurrency tests observed no double posting.
 
 ## What happens when split invoices exceed the PO?
 
@@ -99,6 +96,10 @@ with different input conflicts. A new UUID for an existing SHA-256 is an exact
 invoice duplicate. Vendor plus normalized invoice number detects different files
 for the same business invoice, retaining amount/date/content conflict flags.
 
+## What did the NVIDIA vision fallback add?
+
+Three fresh synthetic bills used different seller and reference headers. One was a scan and one omitted its issue date. OCR alone scored 0.000 F1 on seller name and 0.800 on invoice number. Adding NVIDIA raised both to 1.000 on those three documents. Mean extraction took 10.30 seconds with vision and 2.34 seconds with OCR. The three provider responses included token usage but no billed dollar amount. The model supplies fields for the same supplier and order checks used by every extraction path.
+
 ## How trustworthy is the accuracy claim?
 
 It is reproducible against checked-in ground truth but limited to 15 synthetic,
@@ -109,17 +110,7 @@ calibration are needed before claiming production accuracy.
 
 ## Is the throughput end to end?
 
-The final run's 7.71 same-PO and 6.53 different-PO logical uploads per second include FastAPI
-extraction and matching with real PostgreSQL, using an in-process ASGI transport.
-They exclude the public network and n8n. The final retry-heavy split run measured 4.59/s
-including required polling delays. Browser acceptance exercises the full workflow
-but is not a public-network load benchmark.
-
-The Day 7 full-suite rerun missed the different-PO >5/s gate at 4.53/s;
-a focused rerun passed at 6.67/s. Both retained allocation correctness. This is
-host-sensitive performance, and the failed sample remains in the report.
-The final full suite subsequently passed 141 tests in 94.17s, with its own
-different-PO result of 6.53/s; the threshold was unchanged.
+The latest full backend run measured 9.48 logical uploads/s on the same PO and 5.34/s on different POs. Each request includes extraction and transactional matching through FastAPI's in-process ASGI transport with real PostgreSQL. A separate run during a container build measured 3.93/s and 3.41/s. Both runs preserved allocation totals. The browser tests exercise the complete local n8n path, including a ten-file batch with OCR and a single-file retry.
 
 ## How would you scale it?
 

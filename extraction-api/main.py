@@ -23,6 +23,8 @@ from database import AuditLog, DecisionError, Invoice, InvoiceRequest, get_db
 from sqlalchemy import select, tuple_
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from database import live_reference_data
+from source_evidence import retain_verified_evidence
 from decision_service import (decide_request, finish_extraction, reserve_extraction,
                               revalidate_request)
 from models import DecisionRevalidateRequest, MatchDecideRequest, MatchDecisionResult
@@ -40,8 +42,9 @@ async def readiness(db=Depends(get_db)):
     try:
         await db.execute(text('SELECT event_id FROM audit_logs LIMIT 1'))
         await db.execute(text('SELECT id FROM workflow_notifications LIMIT 1'))
+        await db.execute(text('SELECT vendor_id FROM approved_vendor_overrides LIMIT 1'))
     except DBAPIError as error:
-        raise DecisionError('DATABASE_NOT_READY','Database or Day 4 schema is unavailable.',503) from error
+        raise DecisionError('DATABASE_NOT_READY','Database or required invoice schema is unavailable.',503) from error
     return {'status':'ready'}
 
 
@@ -133,7 +136,7 @@ async def unexpected_error(request: Request,error: Exception):
 def health():
     return {'status':'ok','service':'extraction-api','version':'0.6.0',
             'capabilities':{'tesseract':bool(shutil.which('tesseract')),'poppler':bool(shutil.which('pdftoppm')),
-                            'llm_configured':bool(os.getenv('ANTHROPIC_API_KEY') and os.getenv('ANTHROPIC_MODEL')),
+                            'llm_configured':(bool(os.getenv('NVIDIA_API_KEY')) if os.getenv('LLM_PROVIDER') == 'nvidia' else bool(os.getenv('ANTHROPIC_API_KEY') and os.getenv('ANTHROPIC_MODEL'))),
                             'database_configured':bool(os.getenv('DATABASE_URL'))}}
 
 
@@ -151,7 +154,12 @@ async def extract(payload: ExtractRequest,request: Request,db=Depends(optional_d
         if cached:
             return cached
     try:
-        result = await extract_pdf(pdf,payload.request_id,payload.pipeline)
+        if db is None:
+            result = await extract_pdf(pdf,payload.request_id,payload.pipeline)
+        else:
+            async with db.begin():
+                references = await live_reference_data(db)
+            result = await extract_pdf(pdf,payload.request_id,payload.pipeline,references=references)
     except ExtractionError as error:
         if db is not None:
             await finish_extraction(db,payload.request_id,lease,error=error)
@@ -165,7 +173,7 @@ async def extract(payload: ExtractRequest,request: Request,db=Depends(optional_d
 
 
 @app.post('/revalidate-extraction',response_model=ExtractionResult)
-def revalidate_extraction(payload: RevalidateRequest,request: Request):
+async def revalidate_extraction(payload: RevalidateRequest,request: Request,db=Depends(optional_db)):
     started = time.monotonic()
     result = payload.extraction.model_copy(deep=True)
     request.state.request_id = result.request_id
@@ -173,14 +181,14 @@ def revalidate_extraction(payload: RevalidateRequest,request: Request):
         raise ExtractionError('STALE_REVISION','Revision does not match submitted extraction.',409)
     changes = payload.corrections.model_dump(exclude_unset=True)
     fields = InvoiceFields.model_validate({**result.fields.model_dump(),**changes})
-    vendors,pos = reference_data()
+    vendors,pos = await live_reference_data(db) if db is not None else reference_data()
+    old_fields = result.fields
     result.fields = fields
     result.confidence_signals,result.extraction_confidence = score_fields(
         fields,vendors,pos,result.confidence_signals.ocr_mean_confidence)
     result.validation = validate_invoice(fields,vendors)
     result.business_validation_passed = False
-    result.source_evidence = {key:value for key,value in result.source_evidence.items()
-        if not any(key == field or key.startswith(field+'.') for field in changes)}
+    result.source_evidence = retain_verified_evidence(result.source_evidence, old_fields, fields)
     result.warnings = [w for w in result.warnings if w != 'LOW_EXTRACTION_CONFIDENCE']
     if result.extraction_confidence < 0.75:
         result.warnings.append('LOW_EXTRACTION_CONFIDENCE')

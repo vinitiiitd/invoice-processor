@@ -61,3 +61,8 @@ restart to test persistence. Upload the MP4 to the chosen video host and inspect
 its share permissions and playback. Only then replace email placeholders and
 send to the supplied coordinator. Record delivery and any observed reply;
 delivery is not proof of receipt confirmation.
+
+
+## Restore into a fresh service stack
+
+Use the backup's original n8n encryption key and private credentials. Choose fresh database, uploads and n8n volumes. Start PostgreSQL alone with an empty application database and skip the demo SQL bootstrap. Verify archive SHA-256s against the manifest. Restore the custom-format dump with `pg_restore --exit-on-error --no-owner --no-acl`. Extract `uploads.tar.gz` into the API uploads volume and `n8n-data.tar.gz` into the n8n data volume using the service users. Start the API, n8n and dashboard. Compare request, invoice, allocation and audit counts to the manifest. Retrieve an original PDF and check its file hash. Replay one saved webhook request ID and verify that the allocation count stays constant. Keep external email disconnected during a recovery drill.

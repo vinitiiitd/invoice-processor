@@ -12,7 +12,7 @@ Please find my PS-1 — Invoice Processing submission:
 - Source and README: [submission repository URL required]
 
 Stack: n8n + FastAPI + PostgreSQL + Next.js. All 15 fixture decisions match the
-manifest, with measured extraction accuracy and concurrency-safe PO allocation.
+manifest, with measured extraction accuracy and concurrency-safe PO allocation. Three additional synthetic invoices exercised live NVIDIA vision extraction.
 The demo shows the happy path, scanned OCR recovery and cumulative PO review.
 Decision Replay shows what an amendment or receipt update would change without
 posting an allocation. Exception Brief assigns the review to the right team.

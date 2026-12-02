@@ -144,6 +144,9 @@ def parse_text(text):
                 match = re.search(r'(?:Invoice\s+(?:number|no\.?|#|id)|Bill\s+(?:number|no\.?|#)|Ref\s*#)\s*:?\s*([A-Z0-9][A-Z0-9/_-]*\d[A-Z0-9/_-]*)',values,re.I)
             if not match and values != row:
                 match = re.match(r'^([A-Z0-9][A-Z0-9/_-]*\d[A-Z0-9/_-]*)\b',values,re.I)
+            if not match:
+                # Some vendors use alphabetic references, e.g. INV-HASH-FIRST.
+                match = re.search(r'\b(INV[-_/][A-Z][A-Z/_-]*)\b', values, re.I)
             if match:
                 fields['invoice_number'] = match[1]
         if 'due_date' not in fields and re.search(r'\bDue\s+date\b', row, re.I):
@@ -158,15 +161,17 @@ def parse_text(text):
             prev_header = bool(index and re.search(r'Invoice\s+(?:number|no\.?|#).*Invoice\s+date',rows[index-1],re.I))
             parsed_date = parse_date_candidate(row, allow_non_iso=(header_context or prev_header),
                                                slash_order=detect_slash_date_order(text))
-            if parsed_date:
+            if (header_context or prev_header) and parsed_date:
                 fields['invoice_date'] = parsed_date
         match = re.search(r'Currency\s*:\s*([A-Z]{3})\b',row,re.I)
         if match:
             fields['currency'] = match[1].upper()
+        amount_row = re.sub(r'^(?:Included (?:VAT|GST|tax)|(?:VAT|GST|Tax) included)\b', 'Tax', row, flags=re.I)
+        amount_row = re.sub(r'^Net charges\b', 'Subtotal', amount_row, flags=re.I)
         for key in ('subtotal','tax','total'):
             match = re.match(
                 rf'^{key}\b(?:\s*\((?:([A-Z]{{3}})|incl\.?\s*(?:tax|vat|gst))\)|\s+incl\.?\s*(?:tax|vat|gst))?\s*:?\s*(?:([A-Z]{{3}})\s+)?([$€£₹]?[-\d,.]+)\s*$',
-                row,
+                amount_row,
                 re.I,
             )
             if match:
@@ -186,7 +191,7 @@ def parse_text(text):
         if len(symbols) == 1:
             sym = next(iter(symbols))
             fields['currency'] = {'$': 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR'}[sym]
-    fields['po_references'] = list(dict.fromkeys(re.findall(r'\bPO-[A-Z0-9-]+',text,re.I)))
+    fields['po_references'] = list(dict.fromkeys(re.findall(r'(?<![A-Z0-9_/-])PO-[A-Z0-9-]+',text,re.I)))
     lines = []
     in_table = False
     # Each item ends in quantity, unit price, line amount; column headers delimit it.
@@ -207,7 +212,7 @@ def parse_text(text):
             except ValidationError:
                 continue
         elif lines and re.match(r'^PO\s*:',row,re.I):
-            match = re.search(r'\bPO-[A-Z0-9-]+',row,re.I)
+            match = re.search(r'(?<![A-Z0-9_/-])PO-[A-Z0-9-]+',row,re.I)
             if match:
                 lines[-1].po_number = match[0]
     fields['line_items'] = lines
@@ -325,11 +330,11 @@ def ocr_page(data, page_index, width, height, settings):
     return '\n'.join(' '.join(line) for line in groups.values()), words, confidence
 
 
-async def extract_pdf(data, request_id, pipeline='pdfplumber_tesseract_llm', settings=None):
+async def extract_pdf(data, request_id, pipeline='pdfplumber_tesseract_llm', settings=None, *, references=None):
     from starlette.concurrency import run_in_threadpool
     started = time.monotonic()
     settings = settings or Settings()
-    vendors, pos = reference_data()
+    vendors, pos = references if references is not None else reference_data()
     pages = await run_in_threadpool(read_pdf,data,settings)
     texts = [page['text'] for page in pages]
     fields = parse_text('\n'.join(texts))

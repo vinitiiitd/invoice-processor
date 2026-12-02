@@ -26,7 +26,8 @@ export default function ReviewForm({id, onResolved, draft}: {
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [busy, setBusy] = useState(false);
   const [approvingVendor, setApprovingVendor] = useState(false);
-  const [allowNonPo, setAllowNonPo] = useState(true);
+  const [allowNonPo, setAllowNonPo] = useState(false);
+  const [category, setCategory] = useState('');
   const [vendorMsg, setVendorMsg] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<Decision | null>(null);
@@ -72,6 +73,7 @@ export default function ReviewForm({id, onResolved, draft}: {
   // Live check: if a previously-missing required scalar is now filled in the form, clear its missing-field error;
   // conversely, if a required scalar is currently empty, show a red missing-field hint immediately.
   for (const req of REQUIRED_SCALARS) {
+    if (fields.tax_mode === 'embedded' && fields.total != null && (req === 'tax' || req === 'subtotal')) continue;
     const val = fields[req];
     const empty = val === null || val === undefined || (typeof val === 'string' && !val.trim());
     if (empty) {
@@ -91,9 +93,11 @@ export default function ReviewForm({id, onResolved, draft}: {
     setError(null);
     try {
       const res = await approveVendor({
+        request_id: id,
         vendor_name: fields.vendor_name.trim(),
         po_mandatory: !allowNonPo,
-        expense_category: 'General',
+        expense_category: category.trim() || 'General',
+        expense_terms: category.split(',').map(s => s.trim()).filter(Boolean),
         max_non_po_amount: allowNonPo ? '5000.00' : '0.00',
       });
       setVendorMsg(
@@ -121,7 +125,8 @@ export default function ReviewForm({id, onResolved, draft}: {
       request_id: id,
       invoice_id: d.decision.invoice_id,
       expected_revision: d.decision.revision,
-      corrections: fields,
+      corrections: Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(d.extraction.fields[key as keyof Fields]))),
       comment,
       action,
       review_token: d.review_token,
@@ -150,6 +155,8 @@ export default function ReviewForm({id, onResolved, draft}: {
   const labels: Partial<Record<keyof Fields, string>> = {
     vendor_name: 'Vendor',
     customer_name: 'Customer',
+    vendor_tax_id: 'Vendor tax ID',
+    bank_account: 'Bank account as printed',
     invoice_number: 'Invoice number',
     invoice_date: 'Invoice date',
     due_date: 'Due date',
@@ -194,6 +201,11 @@ export default function ReviewForm({id, onResolved, draft}: {
             </div>
             <fieldset disabled={busy}>
               <div className="form-grid">
+                <label>Tax treatment<select aria-label="Tax treatment" value={fields.tax_mode || ''}
+                  onChange={event => set('tax_mode', event.target.value || null)}>
+                  <option value="">Unspecified</option><option value="separated">Separate tax</option>
+                  <option value="embedded">Tax included</option>
+                </select></label>
                 {Object.entries(labels).map(([key, text]) => {
                   const errMsg = fieldErrors[key];
                   return (
@@ -214,11 +226,12 @@ export default function ReviewForm({id, onResolved, draft}: {
                           <button
                             type="button"
                             className="button secondary"
-                            disabled={approvingVendor}
+                            disabled={approvingVendor || (allowNonPo && !category.trim())}
                             onClick={handleApproveVendor}
                           >
                             <ShieldCheck size={15}/> {approvingVendor ? 'Approving…' : `Approve "${fields.vendor_name.trim()}" to allowlist`}
                           </button>
+                          {allowNonPo && <label>Eligible expense terms (comma separated)<input value={category} onChange={e => setCategory(e.target.value)}/></label>}
                           <label>
                             <input
                               type="checkbox"
@@ -277,6 +290,11 @@ export default function ReviewForm({id, onResolved, draft}: {
                     </button>
                   </div>
                   <div className="form-grid">
+                <label>Tax treatment<select aria-label="Tax treatment" value={fields.tax_mode || ''}
+                  onChange={event => set('tax_mode', event.target.value || null)}>
+                  <option value="">Unspecified</option><option value="separated">Separate tax</option>
+                  <option value="embedded">Tax included</option>
+                </select></label>
                     {(['description', 'quantity', 'unit_price', 'line_total', 'po_number', 'po_line_num'] as const).map(key => {
                       const linePath = `line_items.${i}.${key}`;
                       const isReqLine = key === 'description' || key === 'quantity' || key === 'unit_price' || key === 'line_total';

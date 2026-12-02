@@ -194,6 +194,9 @@ async def improve_with_nvidia(result, raw_text, vendors, pos, settings, pdf_data
                     active = await stack.enter_async_context(httpx2.AsyncClient(timeout=timeout))
                 fields, call = await request_fields(active, payload, headers, timeout, output.llm_calls)
 
+        for key in ('customer_name', 'vendor_tax_id', 'bank_account'):
+            if getattr(result.fields, key):
+                setattr(fields, key, getattr(result.fields, key))
         if fields.tax_mode is None and result.fields.tax_mode == 'embedded':
             fields.tax_mode = 'embedded'
         if fields.invoice_date is None and result.fields.invoice_date is not None:
@@ -204,7 +207,8 @@ async def improve_with_nvidia(result, raw_text, vendors, pos, settings, pdf_data
         verification_warnings = verify_critical_labels(fields, raw_text)
         signals, score = score_fields(fields, vendors, pos, result.confidence_signals.ocr_mean_confidence)
         validation = validate_invoice(fields, vendors)
-        review_codes = {'MISSING_FIELD', 'UNKNOWN_VENDOR'}
+        review_codes = {'MISSING_FIELD', 'UNKNOWN_VENDOR', 'WRONG_BUYER', 'BLOCKED_VENDOR',
+                        'TAX_ID_MISMATCH', 'BANK_DETAILS_CHANGED'}
         baseline_errors = {(issue.code, issue.field) for issue in result.validation.issues
                            if issue.code not in review_codes}
         candidate_errors = {(issue.code, issue.field) for issue in validation.issues

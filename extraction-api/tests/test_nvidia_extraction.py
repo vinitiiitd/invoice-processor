@@ -47,6 +47,7 @@ def test_vision_transport_preserves_seller_buyer_and_decimal_fields(monkeypatch)
     assert result.fallback_status == 'success'
     assert result.fields.vendor_name == 'Acme Corporation'
     assert result.fields.customer_name == 'Buyer Company'
+    assert 'WRONG_BUYER' in {issue.code for issue in result.validation.issues}
     assert result.fields.total == Decimal('3229.20')
     assert result.business_validation_passed is False
     assert result.llm_calls[0].provider == 'nvidia'

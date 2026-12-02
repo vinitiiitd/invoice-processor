@@ -80,3 +80,7 @@ def test_09_real_upload_rejects_hostile_files_and_protects_backend():
     req=urllib.request.Request(api+'/extract',data=b'{}',headers={'Content-Type':'application/json'})
     try: urllib.request.urlopen(req);pytest.fail('Internal endpoint accepted a missing credential')
     except HTTPError as error: assert error.code==401
+
+
+def test_10_batch_scans_and_retry_keeps_original_request_id(browser_run):
+    browser_run('batch-retry')

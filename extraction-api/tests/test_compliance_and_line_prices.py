@@ -50,7 +50,7 @@ def test_buyer_tax_id_and_bank_account_validation(monkeypatch):
 
 
 @pytest.mark.postgres
-def test_offsetting_line_unit_prices_with_exact_grand_total_needs_review(decision_db):
+def test_offsetting_line_unit_prices_with_exact_grand_total_rejects_over_budget_po(decision_db):
     async def check():
         # PO-2026-009: Analytics Seats (4 * 100 = 400); PO-2026-010: Security Seats (6 * 100 = 600).
         # Invoice grand total matches 1000.00 exactly, but unit prices offset (+30/unit vs -20/unit).
@@ -66,7 +66,8 @@ def test_offsetting_line_unit_prices_with_exact_grand_total_needs_review(decisio
         inv.fields.tax = Decimal('0.00')
         inv.fields.total = Decimal('1000.00')
         decision = await ingest(decision_db, inv)
-        assert decision.status == 'NEEDS_REVIEW'
+        assert decision.status == 'REJECTED'
+        assert any(a.po_number == 'PO-2026-009' and a.deviation_pct == 30 for a in decision.allocations)
         assert any(r['code'] == 'PRICE_MISMATCH' for r in decision.reasoning)
         assert all(not a.posted for a in decision.allocations)
 

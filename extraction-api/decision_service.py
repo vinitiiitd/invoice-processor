@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy import select, text, update
 
 from confidence import score_fields
-from config import reference_data
-from database import (AuditLog, DecisionError, DuplicateConflict, ExtractionRecord, Invoice,
+from source_evidence import retain_verified_evidence
+from database import (master_vendors, live_reference_data, AuditLog, DecisionError, DuplicateConflict, ExtractionRecord, Invoice,
                       InvoiceRequest, ReviewAction, advisory_lock, transaction)
 from duplicate_detect import check_duplicates, normalize
 from match_decide import APPROVALS, match_and_post
@@ -78,6 +78,13 @@ def result_for(request_id,status,revision=1,**kwargs):
         requires_review=not approved,business_validation_passed=approved,escalation_path=escalation,**kwargs)
 
 
+async def prior_file_request(db, file_hash, request_id):
+    return await db.scalar(select(InvoiceRequest).where(
+        InvoiceRequest.file_hash == file_hash, InvoiceRequest.request_id != request_id,
+        InvoiceRequest.status == 'COMPLETED',
+    ).order_by(InvoiceRequest.created_at, InvoiceRequest.request_id).limit(1))
+
+
 async def _record_exact_duplicate(session, row, extraction, review, existing, conflicts, revision, preview):
     result = result_for(
         row.request_id,
@@ -112,7 +119,7 @@ async def _record_exact_duplicate(session, row, extraction, review, existing, co
 
 async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='api-reviewer', *, preview=None):
     fields = extraction.fields
-    vendors,pos = reference_data()
+    vendors = await master_vendors(session)
     validation = validate_invoice(fields,vendors)
     reasoning = [{'code':issue.code,'field':issue.field,'message':issue.message} for issue in validation.issues]
     vendor, vendor_match_kind, vendor_similarity = resolve_vendor(fields.vendor_name, vendors)
@@ -129,7 +136,7 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
                               'message': 'Vendor name is close to, but not exactly, an approved vendor.'})
     if fields.tax_mode == 'embedded':
         reasoning.append({'code': 'TAX_EMBEDDED',
-                          'message': 'Tax is embedded in line and total amounts; no separate tax line itemized.'})
+                          'message': 'The invoice marks prices as tax-inclusive. Any disclosed included tax is counted once.'})
     effective_subtotal, effective_tax = effective_amounts(fields)
     if 'HIDDEN_TEXT_SUSPECTED' in extraction.warnings and not (review and review.action == 'approve'):
         vendor_review.append({
@@ -161,6 +168,17 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
                 session, row, extraction, review, existing_by_hash,
                 [{'code': 'EXACT_FILE', 'file_hash': row.file_hash}], revision, preview,
             )
+        if not review and not preview:
+            pending = await prior_file_request(session, row.file_hash, row.request_id)
+            if pending is not None and pending.invoice_id is None:
+                conflict = {'code': 'EXACT_FILE', 'existing_request_id': str(pending.request_id),
+                            'message': 'This PDF already has a decision. Open the original request.'}
+                result = result_for(row.request_id, Decision.REJECTED_DUPLICATE, revision,
+                                    conflicts=[conflict], reasoning=[conflict])
+                _save_result(row, result, extraction, review)
+                session.add(AuditLog(request_id=row.request_id, stage='DUPLICATE_CHECK',
+                                     action='DECISION', after_json=conflict, user_id='system'))
+                return result
     if not structurally_valid or vendor is None:
         if invoice:
             raise DecisionError('INVALID_CORRECTION','Correction cannot remove required fields or vendor mapping.',422)
@@ -196,7 +214,8 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
             await advisory_lock(session,key)
     duplicate = await check_duplicates(session,vendor_id,fields.invoice_number,fields.total,
                                        fields.invoice_date,row.file_hash,invoice.id if invoice else None,
-                                       line_items=fields.line_items)
+                                       line_items=fields.line_items, currency=fields.currency,
+                                       po_references=fields.po_references + [l.po_number for l in fields.line_items if l.po_number])
     near_duplicate_reasons = []
     if duplicate.existing and not duplicate.is_near:
         if review:
@@ -254,7 +273,10 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
         AuditLog.invoice_id.is_(None)).values(invoice_id=invoice.id))
     action_ids = []
     if review:
-        for key in review.corrections.model_fields_set:
+        old_fields = InvoiceFields.model_validate(before)
+        for key in sorted(review.corrections.model_fields_set):
+            if getattr(old_fields,key) == getattr(fields,key):
+                continue
             action = ReviewAction(id=uuid4(),invoice_id=invoice.id,reviewer_id=reviewer_id,revision=revision,
                 field_changed=key,old_value=(before or {}).get(key),new_value=fields.model_dump(mode='json')[key],
                 comment=review.comment)
@@ -339,7 +361,7 @@ async def revalidate_request(db,review,reviewer_id='api-reviewer'):
         revision = invoice.revision if invoice else row.response_json['latest_decision']['revision']
         if review.expected_revision != revision:
             raise DecisionError('STALE_REVISION','Invoice has changed; reload before reviewing.')
-        extraction = corrected_extraction(row,review.corrections,revision+1)
+        extraction = corrected_extraction(row,review.corrections,revision+1, await live_reference_data(session))
         result = await _process(session,row,extraction,invoice,review,reviewer_id)
         if review.review_id:
             receipts = dict(receipts)
@@ -349,20 +371,20 @@ async def revalidate_request(db,review,reviewer_id='api-reviewer'):
     return await transaction(db,operation)
 
 
-def corrected_extraction(row, corrections, revision):
+def corrected_extraction(row, corrections, revision, references):
     extraction = ExtractionResult.model_validate(row.response_json['current_extraction'])
+    old_fields = extraction.fields
     changes = corrections.model_dump(exclude_unset=True)
     try:
         extraction.fields = InvoiceFields.model_validate({**extraction.fields.model_dump(),**changes})
     except ValidationError as error:
         raise DecisionError('INVALID_CORRECTION','Corrected fields failed validation.',422) from error
-    vendors,pos = reference_data()
+    vendors,pos = references
     extraction.confidence_signals,extraction.extraction_confidence = score_fields(
         extraction.fields,vendors,pos,extraction.confidence_signals.ocr_mean_confidence)
     extraction.validation = validate_invoice(extraction.fields,vendors)
     extraction.revision = revision
-    extraction.source_evidence = {key:value for key,value in extraction.source_evidence.items()
-        if not any(key == name or key.startswith((name+'.',name+'[')) for name in changes)}
+    extraction.source_evidence = retain_verified_evidence(extraction.source_evidence, old_fields, extraction.fields)
     return extraction
 
 
@@ -381,7 +403,7 @@ async def replay_decision(db, scenario):
         if revision != scenario.expected_revision:
             raise DecisionError('STALE_REVISION','Invoice has changed; reload before replaying.')
         invoice = await db.get(Invoice,row.invoice_id) if row.invoice_id else None
-        extraction = (corrected_extraction(row,scenario.corrections,revision)
+        extraction = (corrected_extraction(row,scenario.corrections,revision, await live_reference_data(db))
                       if scenario.corrections.model_fields_set
                       else ExtractionResult.model_validate(row.response_json['current_extraction']))
         preview = await _process(db,row,extraction,invoice,preview=scenario)

@@ -10,20 +10,16 @@ PostgreSQL transactions protect cumulative PO allocations and request replay.
 
 ## Current completion status
 
-The seven-day submission is partially complete. The local extraction, decision,
-workflow and dashboard code is implemented and has recorded fixture-based test
-results. NVIDIA vision extraction is now configured locally. Public deployment and final
-submission remain pending. The December 1 integration is being checked separately
-from the earlier fixture-only results below.
+The local stack runs PDF intake, extraction, procurement decisions, human review and audit history. The latest verification used real PostgreSQL, the published n8n workflows and the production dashboard build. A separate synthetic evaluation exercised the live NVIDIA vision model. Public hosting, a candidate-narrated video and coordinator submission are pending.
 
 | Plan | Implemented | Outstanding or limited verification |
 | --- | --- | --- |
 | Day 1 | Schema, business policies, architecture and 15 synthetic invoice fixtures | Fixtures cover a limited set of layouts |
 | Day 2 | FastAPI endpoints, text extraction, OCR, Claude client, structured-output validation, timeout handling and source evidence | NVIDIA vision provider added for low-confidence extraction; live access confirmed. Broader unseen-layout evaluation remains pending |
 | Day 3 | Duplicate checks, PO/receipt matching, cumulative posting, revision checks and transactional idempotency | A new real vendor/order needs corresponding procurement records |
-| Day 4 | n8n upload/review workflows, retry/polling, audit events and notification outbox | External email ingestion/delivery has not been verified |
+| Day 4 | n8n upload/review workflows, retry/polling, audit events and notification outbox | Two attachments were processed over local IMAP and delivered in one SMTP reply. An external mailbox still needs credentials. |
 | Day 5 | Upload, history, detail, review, live stages and analytics dashboard | Missing/unverified extracted fields now route to review; explicit invalid values and inconsistent complete arithmetic still fail validation |
-| Day 6 | Accuracy, security, concurrency and browser checks, hardened containers and local restore drill | Recorded results apply to the checked-in corpus; unseen-layout robustness and live-model accuracy/cost remain unverified |
+| Day 6 | Accuracy, security, concurrency and browser checks, hardened containers and local restore drill | Three additional synthetic invoices measured live NVIDIA extraction. Production accuracy and actual provider charges remain open. |
 | Day 7 | README, demo script, interview Q&A, source bundle and synthesized rehearsal video | Public deployment, deployed acceptance tests, candidate-narrated final video, shared video URL and coordinator submission remain pending |
 | Assessment extensions | Read-only Decision Replay and a persistent Exception Brief for reviewer assignments | A preview uses the current database snapshot and expires after 30 seconds |
 
@@ -31,15 +27,14 @@ from the earlier fixture-only results below.
 
 Open a canonical invoice's **Decision Replay** page to compare its recorded
 decision with a hypothetical result. Try an invoice correction or a matched PO's
-proposed authorization and total received quantity. Both sides show the
+proposed authorization, ordered quantity and total received quantity. Both sides show the
 cumulative amount, deviation and remaining blockers. PostgreSQL runs the preview
 in a read-only transaction. To apply reviewed invoice corrections, open the
 prefilled review form and submit through the existing n8n revalidation workflow.
 Update PO and receipt records separately through their source system.
 
 For the third split invoice (`inv_split_po_11c.pdf`), preview a `10300` authorized
-amount for `PO-2026-008`. The receipt check still requires review. Add `103` as
-the total received quantity for PO line 1 and the preview becomes `APPROVED`.
+amount for `PO-2026-008`. Both quantity checks still require review. On line 1, enter `103` ordered and `103` received. The preview becomes `APPROVED`.
 The recorded decision stays in review and the actual posted total remains `6600`.
 
 On an invoice awaiting review, the **Exception Brief** suggests an owner and
@@ -51,7 +46,7 @@ assignment in the audit history.
 
 A user-supplied scanned invoice on December 1 exposed a baseline parsing failure:
 its printed numeric invoice number and grand total were missed. Its discount and
-shipping also exceed the current subtotal-plus-tax arithmetic schema. That
+shipping required extending the original subtotal-plus-tax arithmetic schema. That
 rejection establishes an extraction/validation limitation, rather than evidence
 that the bill is commercially invalid. NVIDIA vision support now supplements the baseline, with explicit seller/customer
 roles, discount/shipping fields and checks for unsupported date or unit-price
@@ -62,7 +57,7 @@ flowchart LR
     U[Upload PDF] --> D[Next.js dashboard / authenticated BFF]
     D --> N[n8n upload workflow]
     N --> F[File validation + hash check]
-    F --> E[pdfplumber → Tesseract → conditional Claude]
+    F --> E[pdfplumber → Tesseract → conditional NVIDIA or Claude]
     E --> V[Validation + business duplicates]
     V --> M[PO matching + cumulative decision]
     M --> P[(PostgreSQL: requests, allocations, audit)]
@@ -91,9 +86,17 @@ Open [dashboard](http://localhost:3000) and sign in as `reviewer` using
 `REVIEW_PASSWORD` from your private `.env`. The generator refuses to overwrite
 existing credentials. Secret preparation likewise refuses conflicting copies.
 Keep `.env` and `.secrets/` private. Seeding imports reference vendors, POs and
-receipts; it does not submit invoice PDFs. n8n imports and publishes the bundled
+receipts into a fresh database. n8n imports and publishes the bundled
 workflows on first startup. Initial startup can take several minutes.
 [n8n](http://localhost:5678) is available for workflow inspection.
+
+For an existing database created before the vendor-master update, apply the additive migration once before restarting the API.
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U invoice -d invoice_processor < migrations/005_vendor_master.sql
+```
+
+The API readiness check at `/ready` verifies that the required tables exist. Set `EXPECTED_BUYER_NAME` to the purchasing entity's legal name. The demo defaults to Zamp Technologies.
 
 Subsequent starts use `docker compose -f docker-compose.prod.yml up -d`.
 `down` retains volumes; avoid `down -v` when data matters. On this development
@@ -112,8 +115,8 @@ persistent storage and externally supplied credentials. A public deployment has
 | --- | --- |
 | File safety | PDF only; 20 MiB decoded limit; unreadable, malformed and password-protected PDFs rejected |
 | Exact duplicates | SHA-256 detects the same file under another filename |
-| Business duplicates | Vendor + normalized invoice number; amount, date and file-content conflicts retained |
-| PO selection | Exact reference, constrained fuzzy match, then unambiguous vendor/currency/item inference |
+| Business duplicates | Vendor and normalized invoice number identify a business duplicate. The decision links the earlier request and lists amount, date and file conflicts. |
+| PO selection | Check the printed reference across all orders, including vendor and currency. An unmatched printed number can use a unique close match. A missing number can use vendor, currency and line evidence. |
 | Cumulative tolerance | Proposed overage ≤0%: APPROVED; >0–2%: APPROVED_WITH_NOTES; >2–5%: NEEDS_REVIEW; >5%: REJECTED |
 | Goods receipts | Available receipt quantities checked; mismatches can independently require review |
 | Posting | Only approved decisions post allocations; review/rejected proposals do not consume capacity |
@@ -176,32 +179,20 @@ document check, with provider billing cost unavailable.
 
 ## Measured validation
 
-The final Day 7 checks passed: **141 backend tests** (14 optional checks skipped),
-**five dashboard tests** plus TypeScript, and **nine fresh local acceptance checks**.
-Earlier reruns missed the different-PO >5/s gate at 2.35/s and 4.53/s; focused and
-final reruns passed without changing the threshold. All allocation checks passed.
-These retained samples show host-sensitive performance, not a guaranteed rate.
-See [Day 7 verification](DAY7_VALIDATION.md). The corpus is **15 synthetic PDFs: 13 digital and two
-scanned**, with ground truth, POs and receipts in
-[test_fixtures](extraction-api/test_fixtures). These are development results,
-not a representative production benchmark.
+The original corpus contains 13 digital invoices and two scans. The table below covers local runs. The browser suite sends uploads through the dashboard and n8n and reconciles the resulting analytics against PostgreSQL. See the [fixture inputs and manifest](extraction-api/test_fixtures) and the [earlier Day 7 measurements](DAY7_VALIDATION.md).
 
-| Validation | Observed result |
+| Check | Latest local result |
 | --- | --- |
-| Final backend suite | 141 passed; 14 optional external/live checks skipped (94.17s) |
-| Dashboard unit tests + TypeScript | 5 passed; type check passed |
-| Fresh Day 7 browser/full-stack suite | 9 passed against an isolated local hardened stack (104.39s) |
-| Initial fixture decisions | 15/15 matched manifest |
-| December 1 concurrent logical uploads, same / different PO | 12.42 / 7.84 uploads/s in the isolated rerun; no double allocation |
-| December 1 three split requests with ten retries | 4.45 logical uploads/s, including required polling delays |
-| Backup drill | Database restore and archive checks verified without replacing live data |
+| Backend with real PostgreSQL | 188 passed. The default run skipped 11 opt-in browser checks, four live n8n checks and one live Claude check. Browser and n8n suites ran separately. |
+| Production dashboard build | Five unit checks and TypeScript passed |
+| Browser and full-stack acceptance | 11/11, including review, replay, analytics and a ten-file batch with a transient upload failure |
+| Local email round-trip | One message with two PDF attachments reached n8n over IMAP. The test sender received one SMTP reply listing both duplicate decisions. |
+| Direct n8n workflow suite | 8/8, including retry routing, stored audit findings and repeatable human review |
+| Invoice decisions | 15/15 baseline decisions and 4/4 additional edge fixtures matched their manifests |
+| PO allocation load | Ten concurrent logical uploads, 9.48/s on the same PO and 5.34/s on different POs. Zero double allocation. |
+| Backup and restore | Fresh volumes restored 25 requests, 11 invoices, 10 allocations and 347 audit events. Original PDF SHA-256 matched, and webhook replay left the allocation count at 10. |
 
-Throughput measures in-process FastAPI ASGI requests plus real PostgreSQL,
-including extraction and matching. It excludes network and n8n overhead.
-One different-PO run taken alongside the image build measured 4.96 uploads/s.
-See [validation record](DAY6_VALIDATION.md),
-[concurrency samples](extraction-api/concurrency_metrics.json), and
-[extraction report](extraction-api/extraction_metrics.json).
+The load tests measure extraction and decision requests through ASGI with real PostgreSQL. A run alongside the image build measured 3.93 uploads/s on one PO and 3.41/s on different POs, below the 5/s target. Allocation invariants held in that run as well.
 
 | Fixture | Initial expected and observed decision | Reason exercised |
 | --- | --- | --- |
@@ -228,7 +219,7 @@ vendor to Acme Corporation revalidates that case to APPROVED.
 
 ## Extraction accuracy and actual AI cost
 
-The latest report runs all 15 PDFs through each configured pipeline (45 runs).
+The baseline report runs all 15 PDFs through each configured pipeline (45 runs).
 Header fields are vendor, number, date, currency, subtotal, tax, total and the PO
 reference field; all share the total-field scores below. Each complete line-item tuple
 is one scoring unit; there are 16 items.
@@ -280,6 +271,20 @@ External workflow/browser tests are opt-in; see
 [E2E setup and demo](demo/demo_script.md), [dashboard checks](dashboard/README.md)
 and [backup/restore validation](DAY6_VALIDATION.md).
 
+### Live NVIDIA evaluation on additional synthetic invoices
+
+After the policy fixes, we froze three new synthetic documents using a common table layout with different header conventions. One was an image-only parts invoice. Another had a service period and a due date but no issue date. Each document was extracted with all three pipelines. The hybrid pipeline called the configured NVIDIA model once per document.
+
+| Field F1 on these three documents | PDF text | Text and OCR | Text, OCR and NVIDIA |
+| --- | ---: | ---: | ---: |
+| Seller name | 0.000 | 0.000 | 1.000 |
+| Invoice number | 0.500 | 0.800 | 1.000 |
+| Issue date | 0.667 | 1.000 | 1.000 |
+| Total | 0.800 | 1.000 | 1.000 |
+| Complete line items | 0.800 | 1.000 | 1.000 |
+
+Mean extraction time was 2.34 s with OCR and 10.30 s with conditional vision. The provider returned token usage for all three calls and no billed dollar amount. These results cover five fields on three synthetic documents. The two new suppliers still require procurement validation. The generator and per-call results are in the [layout evaluation](extraction-api/evaluation).
+
 ## Limits and next work
 
 The corpus is small, English-only and synthetic. Rotated/multi-page invoices,
@@ -298,11 +303,7 @@ stateless API workers.
 
 Submission material: [demo script](demo/demo_script.md),
 [interview Q&A](demo/qa.md), [email draft](demo/submission_email.md).
-The local demo is complete: 4:30.5, real browser interactions, synthesized
-narration, three automated rehearsal checks and verified audio/video decoding.
-The MP4 is delivered separately from the source export; a shared video URL is
-still pending. Day 7 also passed nine fresh local acceptance checks, including
-all fifteen initial decisions and the review/reconciliation flow.
+The earlier 4:30.5 rehearsal video uses real browser interactions and synthesized narration. It predates the updated replay controls. The demo script describes the current build. A shareable candidate-narrated recording is pending.
 Registry publication and hosting configuration are prepared in the
 [deployment handoff](deployment/PUBLIC_DEPLOYMENT.md); publication and public
 verification remain pending.

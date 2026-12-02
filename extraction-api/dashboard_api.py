@@ -3,16 +3,17 @@ import csv
 from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 import io
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5, NAMESPACE_DNS
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Numeric, cast, func, select
 
-from config import reference_data
+from config import custom_vendors_path, reference_data
 from database import (AuditLog, DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation,
                       InvoiceRequest, POLineItem, PurchaseOrder, get_db, transaction)
 from decision_service import replay_decision, revalidate_request
-from models import DecisionRevalidateRequest, ExceptionBriefUpdate, InvoiceFields, POImportRequest, ReplayRequest
+from models import (DecisionRevalidateRequest, ExceptionBriefUpdate, InvoiceFields,
+                    POImportRequest, ReplayRequest, VendorApproveRequest)
 from validate import resolve_vendor
 from workflow_api import current_exception_brief, require_workflow_token
 
@@ -174,6 +175,31 @@ async def purchase_orders(db=Depends(get_db)):
 async def vendors():
     allowlist, _ = reference_data()
     return {'items': allowlist}
+
+
+@router.post('/dashboard/vendors/approve')
+async def approve_vendor(payload: VendorApproveRequest):
+    import json
+    name = payload.vendor_name.strip()
+    existing, _ = reference_data()
+    matched, _, _ = resolve_vendor(name, existing)
+    if matched is not None:
+        return {'vendor': matched, 'already_exists': True}
+    path = custom_vendors_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = json.loads(path.read_text()) if path.exists() else []
+    entry = {
+        'vendor_id': str(uuid5(NAMESPACE_DNS, f'approved-vendor/{name.lower()}')),
+        'vendor_name': name,
+        'status': 'Approved',
+        'po_mandatory': payload.po_mandatory,
+        'expense_category': payload.expense_category,
+        'max_non_po_amount': str(payload.max_non_po_amount),
+        'aliases': [],
+    }
+    current.append(entry)
+    path.write_text(json.dumps(current, indent=2) + '\n', encoding='utf-8')
+    return {'vendor': entry, 'already_exists': False}
 
 
 @router.post('/dashboard/purchase-orders/import')

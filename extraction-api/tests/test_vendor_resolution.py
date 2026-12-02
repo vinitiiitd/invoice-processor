@@ -47,3 +47,24 @@ def test_vendor_alias_passes_validation_and_scores_po_candidates():
     signals, _ = score_fields(fields, vendors, pos)
     assert signals.vendor_similarity == 1.0
     assert signals.po_match_quality == 1.0
+
+
+def test_approve_vendor_persists_to_upload_dir_allowlist(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv('UPLOAD_DIR', str(tmp_path))
+    monkeypatch.setenv('WORKFLOW_API_TOKEN', 'test-token-approve-vendor')
+    client = TestClient(app, headers={'X-Workflow-Token': 'test-token-approve-vendor'})
+    resp = client.post('/dashboard/vendors/approve', json={
+        'vendor_name': 'East Repair Inc.',
+        'po_mandatory': False,
+        'expense_category': 'Repairs',
+        'max_non_po_amount': '5000.00',
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()['already_exists'] is False
+    vendors, _ = reference_data()
+    resolved, kind, _ = resolve_vendor('East Repair Inc.', vendors)
+    assert resolved is not None and kind == 'exact'
+    assert resolved['po_mandatory'] is False

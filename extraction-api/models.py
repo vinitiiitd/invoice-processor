@@ -206,3 +206,10 @@ class ExceptionBriefUpdate(Model):
 
 class POImportRequest(Model):
     csv_text: str = Field(min_length=1, max_length=2_000_000)
+
+
+class VendorApproveRequest(Model):
+    vendor_name: str = Field(min_length=1, max_length=200, pattern=r'\S')
+    po_mandatory: bool = True
+    expense_category: str = Field(default='General', max_length=100)
+    max_non_po_amount: Money = Field(default=Decimal('0.00'), ge=0)

@@ -30,6 +30,7 @@ async function proxy(req:NextRequest,{params}:{params:Promise<{path:string[]}>})
    if(path==='review'){const parsed=z.object({request_id:uuid,invoice_id:uuid.nullable(),expected_revision:z.number().int().positive(),corrections:z.record(z.string(),z.unknown()),comment:z.string().max(2000),action:z.enum(['approve','reject','request_clarification']),review_id:uuid,review_token:z.string().min(1).max(2048)}).strict().parse(input);body=JSON.stringify(parsed);target=webhook()+'/invoice-review'}
    if(path==='replay'){body=JSON.stringify(input);target='/replay'}
    if(path==='purchase-orders/import'){body=JSON.stringify(input);target='/dashboard/purchase-orders/import'}
+   if(path==='vendors/approve'){body=JSON.stringify(input);target='/dashboard/vendors/approve'}
    if(parts[0]==='invoices'&&parts.length===3&&parts[2]==='exception-brief'){
     uuid.parse(parts[1]);body=JSON.stringify(input);target='/dashboard/invoices/'+parts[1]+'/exception-brief';
    }

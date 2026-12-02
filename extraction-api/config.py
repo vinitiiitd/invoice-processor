@@ -21,9 +21,25 @@ class Settings:
     ocr_threshold: float = 0.75
 
 
+def custom_vendors_path() -> Path:
+    base = Path(os.getenv('UPLOAD_DIR', ROOT.parent / 'tmp' / 'uploads'))
+    return base / 'custom_vendors.json'
+
+
 def reference_data():
-    """Read-only demo seed data; production mounts its own reference directory."""
+    """Read-only demo seed data plus reviewer-approved vendors in UPLOAD_DIR."""
     directory = Path(os.getenv('REFERENCE_DATA_DIR', ROOT / 'test_fixtures'))
     vendors = json.loads((directory / 'vendor_allowlist.json').read_text())
+    custom = custom_vendors_path()
+    if custom.exists():
+        try:
+            extra = json.loads(custom.read_text())
+            seen = {v['vendor_id'] for v in vendors}
+            for item in extra:
+                if item.get('vendor_id') not in seen:
+                    vendors.append(item)
+                    seen.add(item['vendor_id'])
+        except (ValueError, OSError):
+            pass
     pos = json.loads((directory / 'po_dataset.json').read_text())
     return vendors, pos

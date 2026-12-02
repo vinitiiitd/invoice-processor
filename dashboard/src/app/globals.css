@@ -41,3 +41,9 @@
 .vendor-chips{display:flex;gap:10px;flex-wrap:wrap;padding:0 27px 24px}
 .vendor-chip{border:1px solid var(--line);background:#fafcf9;border-radius:7px;padding:12px 16px;font-size:13px}
 .vendor-chip small{display:block;color:var(--muted);margin-top:4px}
+.field-error{color:#a34135!important}
+.field-error input,.field-error select{border-color:#c95043!important;background:#fff7f5!important}
+.field-error-text{display:block;font-size:12px;color:#b34b43;margin-top:4px;text-transform:none}
+.vendor-approve-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;padding:10px 12px;background:#fff8eb;border:1px solid #efdfb6;border-radius:7px;font-size:13px;text-transform:none}
+.vendor-approve-bar label{display:inline-flex;align-items:center;gap:6px;margin:0;text-transform:none;font-size:12px;color:var(--ink)}
+.vendor-approve-bar input[type=checkbox]{width:auto;margin:0}

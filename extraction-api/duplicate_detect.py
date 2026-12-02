@@ -1,6 +1,5 @@
 """Read-only duplicate lookup. Call under hash/business-key transaction locks."""
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 
 from sqlalchemy import or_, select
 
@@ -41,10 +40,12 @@ async def check_duplicates(db, vendor_id, invoice_number, amount, date, file_has
         near_rows = list((await db.scalars(near_query.order_by(Invoice.created_at, Invoice.id))).all())
         for row in near_rows:
             other = row.normalized_invoice_number
+            shorter = min(len(norm_number), len(other))
+            # Only flag suffix/prefix variants (e.g. INV-101 vs INV-101-A), not sequential numbers (007 vs 008, 011A vs 011B).
             similar = (
-                other.startswith(norm_number)
-                or norm_number.startswith(other)
-                or SequenceMatcher(None, norm_number, other).ratio() >= 0.75
+                other != norm_number
+                and shorter >= 4
+                and (other.startswith(norm_number) or norm_number.startswith(other))
             )
             if similar:
                 return DuplicateMatch(

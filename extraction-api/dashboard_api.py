@@ -285,11 +285,24 @@ async def import_purchase_orders(payload: POImportRequest, db=Depends(get_db)):
                 .order_by(InvoiceRequest.created_at)
                 .limit(50)
             )).all()
-            targets = [
-                (r.request_id, r.response_json['latest_decision']['revision'])
-                for r in pending
-                if (r.response_json or {}).get('latest_decision')
-            ]
+            imported_set = set(imported_pos)
+            blocking_po_codes = {'PO_NOT_FOUND_OR_AMBIGUOUS', 'LINE_NOT_IN_PO_OR_AMBIGUOUS', 'UNALLOCATED_LINES'}
+            targets = []
+            for r in pending:
+                decision = (r.response_json or {}).get('latest_decision') or {}
+                codes = {reason.get('code') for reason in decision.get('reasoning', [])}
+                if 'CLARIFICATION_REQUESTED' in codes:
+                    continue
+                if not (codes & blocking_po_codes):
+                    continue
+                fields = ((r.response_json or {}).get('current_extraction')
+                          or (r.response_json or {}).get('extraction') or {}).get('fields') or {}
+                refs = set(fields.get('po_references') or []) | {
+                    li.get('po_number') for li in (fields.get('line_items') or []) if li.get('po_number')
+                }
+                if refs and not (refs & imported_set):
+                    continue
+                targets.append((r.request_id, decision['revision']))
         for req_id, rev in targets:
             try:
                 updated = await revalidate_request(

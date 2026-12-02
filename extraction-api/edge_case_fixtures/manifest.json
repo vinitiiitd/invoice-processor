@@ -9,7 +9,7 @@
   {
     "filename": "edge_embedded_tax.pdf",
     "request_id": "e476deb8-b2d8-531e-b603-5d773d81ba9a",
-    "sha256": "7dad8b6ebb98bd516216b23fb49d6ef39d90ddd3a2b7799d1af670ddcb068a8d",
+    "sha256": "db9976e6b288b5d6742d64d7e8b37f8148cadc58852c54e8430d120f3f305024",
     "expected_business_decision": "APPROVED",
     "summary": "Tax-inclusive invoice without separated subtotal/tax rows, non-ISO date, and Ref # ID"
   },
@@ -23,7 +23,7 @@
   {
     "filename": "edge_vendor_alias_multipage.pdf",
     "request_id": "fec4b609-4f85-5ab0-b211-c8a6b5f29210",
-    "sha256": "1b0e397e5d19b03183a849be7ce0db23f028a95d46314d33fbfa6e02a390e7e2",
+    "sha256": "9b32932c5342c626f0b48f015588f9dedbd704a59c8a4de9aee30ec1d2af56b0",
     "expected_business_decision": "APPROVED",
     "summary": "Multi-page invoice using vendor alias (Acme Corp.), DD/MM/YYYY date, and Amount due"
   }

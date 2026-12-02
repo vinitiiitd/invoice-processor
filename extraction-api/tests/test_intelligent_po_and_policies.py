@@ -71,3 +71,38 @@ def test_po_vendor_mismatch_non_po_policy_and_csv_import_auto_reprocess(decision
     reprocessed = next(item for item in body['reprocessed'] if item['request_id'] == waiting_id)
     assert reprocessed['previous_status'] == 'NEEDS_REVIEW'
     assert reprocessed['new_status'] == 'APPROVED'
+
+
+@pytest.mark.postgres
+def test_unrelated_po_import_preserves_clarification_hold(decision_db, monkeypatch):
+    from decision_service import revalidate_request
+    from models import DecisionRevalidateRequest
+
+    async def setup():
+        ext = await synthetic_extraction('CLARIFY-HOLD-1', po='PO-2026-002')
+        res = await ingest(decision_db, ext)
+        assert res.status == 'APPROVED'
+        async with decision_db.sessions() as session:
+            held = await revalidate_request(
+                session,
+                DecisionRevalidateRequest(
+                    request_id=res.request_id,
+                    expected_revision=res.revision,
+                    corrections=InvoiceFields(),
+                    comment='Hold pending buyer clarification',
+                    action='request_clarification',
+                ),
+            )
+            assert held.status == 'NEEDS_REVIEW'
+            return str(res.request_id)
+
+    held_id = run(setup())
+    c = client(monkeypatch)
+    csv_text = (
+        'po_number,vendor_name,currency,amount_authorized,line_num,description,qty_ordered,unit_price\n'
+        'PO-2026-999,Acme Corporation,USD,1000.00,1,Unrelated Service,5,200.00\n'
+    )
+    resp = c.post('/dashboard/purchase-orders/import', json={'csv_text': csv_text})
+    assert resp.status_code == 200, resp.text
+    assert all(item['request_id'] != held_id for item in resp.json()['reprocessed'])
+    assert c.get('/dashboard/invoices/' + held_id).json()['status'] == 'NEEDS_REVIEW'

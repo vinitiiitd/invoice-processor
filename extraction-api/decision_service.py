@@ -99,6 +99,11 @@ async def _process(session,row,extraction,invoice=None,review=None,reviewer_id='
         reasoning.append({'code': 'TAX_EMBEDDED',
                           'message': 'Tax is embedded in line and total amounts; no separate tax line itemized.'})
     effective_subtotal, effective_tax = effective_amounts(fields)
+    if 'HIDDEN_TEXT_SUSPECTED' in extraction.warnings and not (review and review.action == 'approve'):
+        vendor_review.append({
+            'code': 'HIDDEN_TEXT_SUSPECTED',
+            'message': 'PDF contains hidden or microscopic text; verify the rendered document before approval.',
+        })
     revision = (invoice.revision if invoice else (row.response_json.get('latest_decision') or {}).get('revision',1))
     if review:
         revision += 1

@@ -6,7 +6,7 @@ import re
 
 from sqlalchemy import delete, select
 
-from database import (DecisionError, GoodsReceipt, InvoicePOAllocation, POLineItem, PurchaseOrder,
+from database import (DecisionError, GoodsReceipt, Invoice, InvoicePOAllocation, POLineItem, PurchaseOrder,
                       TolerancePolicy, lock_purchase_orders)
 from duplicate_detect import normalize
 from models import Decision, POAllocationResult
@@ -318,6 +318,27 @@ async def match_and_post(db,invoice,fields,validation,confidence,review_action='
                 'expense_category': category,
                 'max_non_po_amount': str(max_non_po),
                 'message': f'Non-PO {category} invoice exceeds limit ({max_non_po}) and requires manager approval.',
+            })
+    if (status == Decision.APPROVED_WITH_NOTES and review_action != 'approve'
+            and any(a.deviation_pct > 0 for a in allocations)):
+        prior_notes = (await db.scalars(
+            select(Invoice.decision_reasons)
+            .where(Invoice.vendor_id == invoice.vendor_id, Invoice.id != invoice.id,
+                   Invoice.status == Decision.APPROVED_WITH_NOTES.value)
+            .order_by(Invoice.created_at.desc())
+            .limit(10)
+        )).all()
+        prior_overages = sum(
+            1 for reasons in prior_notes
+            if any(r.get('code') == 'TOLERANCE' and D(str(r.get('deviation_pct', '0'))) > 0
+                   for r in (reasons or []))
+        )
+        if prior_overages >= 3:
+            flags.append('TOLERANCE_EXPLOITATION_PATTERN')
+            reasoning.append({
+                'code': 'TOLERANCE_EXPLOITATION_PATTERN',
+                'prior_minor_overages': prior_overages,
+                'message': f'Vendor has {prior_overages} prior invoices just within the 2% tolerance; manual review required.',
             })
     if not validation.passed:
         status = Decision.REJECTED

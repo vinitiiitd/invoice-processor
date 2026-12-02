@@ -195,6 +195,31 @@ def parse_text(text):
         return InvoiceFields.model_validate(fields)
 
 
+def has_hidden_text(page) -> bool:
+    """Detect microscopic (<2pt) text or white text outside any filled dark banner."""
+    filled_rects = [
+        r for r in (page.rects or [])
+        if r.get('fill') and r.get('non_stroking_color') not in ((1, 1, 1), (1.0, 1.0, 1.0), 1, 1.0, None)
+    ]
+    hidden_count = 0
+    for ch in (page.chars or []):
+        if not str(ch.get('text', '')).strip():
+            continue
+        if float(ch.get('size', 10)) < 2.0:
+            hidden_count += 1
+        elif ch.get('non_stroking_color') in ((1, 1, 1), (1.0, 1.0, 1.0), 1, 1.0):
+            cx, cy = float(ch.get('x0', 0)), float(ch.get('top', 0))
+            on_dark_bg = any(
+                float(r['x0']) <= cx <= float(r['x1']) and float(r['top']) <= cy <= float(r['bottom'])
+                for r in filled_rects
+            )
+            if not on_dark_bg:
+                hidden_count += 1
+        if hidden_count >= 4:
+            return True
+    return False
+
+
 def read_pdf(data, settings):
     if len(data) > settings.max_pdf_bytes:
         raise ExtractionError('FILE_TOO_LARGE','PDF exceeds the size limit.',413)
@@ -223,7 +248,8 @@ def read_pdf(data, settings):
                 if not 0 < page.width <= 14400 or not 0 < page.height <= 14400:
                     raise ExtractionError('PAGE_SIZE_LIMIT','PDF page dimensions exceed limits.')
                 pages.append({'text':page.extract_text() or '', 'width':float(page.width),
-                              'height':float(page.height), 'words':page.extract_words()})
+                              'height':float(page.height), 'words':page.extract_words(),
+                              'hidden_text': has_hidden_text(page)})
             return pages
     except ExtractionError:
         raise
@@ -287,6 +313,8 @@ async def extract_pdf(data, request_id, pipeline='pdfplumber_tesseract_llm', set
     digital_pages,digital_texts = [dict(page) for page in pages],list(texts)
     method = 'pdfplumber'
     warnings, ocr_conf = [], []
+    if any(page.get('hidden_text') for page in pages):
+        warnings.append('HIDDEN_TEXT_SUSPECTED')
     # Per-page OCR prevents a readable cover page from hiding image-only pages.
     for index, page in enumerate(pages):
         if pipeline != 'pdfplumber_only' and (not page['text'].strip() or score < settings.digital_threshold):

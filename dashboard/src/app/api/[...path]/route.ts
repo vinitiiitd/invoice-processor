@@ -22,7 +22,10 @@ async function proxy(req:NextRequest,{params}:{params:Promise<{path:string[]}>})
    }
   }else{
    const origin=req.headers.get('origin');
-   const expected=new URL(req.url);expected.host=req.headers.get('host')||expected.host;
+   const proto=(req.headers.get('x-forwarded-proto')||'').split(',')[0].trim();
+   const expected=new URL(req.url);
+   if(proto==='http'||proto==='https')expected.protocol=proto+':';
+   expected.host=req.headers.get('x-forwarded-host')||req.headers.get('host')||expected.host;
    if(!origin||origin!==expected.origin)return NextResponse.json({error:{message:'Same-origin submission required.'}},{status:403});
    if(Number(req.headers.get('content-length')||0)>30*1024*1024)return NextResponse.json({error:{message:'Upload exceeds 20 MB PDF limit.'}},{status:413});
    const input=await readJsonBody(req);

@@ -37,6 +37,22 @@ app.include_router(workflow_router)
 app.include_router(dashboard_router)
 
 
+@app.on_event('startup')
+async def ensure_vendor_overrides_table():
+    url = os.getenv('DATABASE_URL')
+    if not url:
+        return
+    from database import configured_database
+    async with configured_database(url).engine.begin() as conn:
+        await conn.exec_driver_sql(
+            'CREATE TABLE IF NOT EXISTS approved_vendor_overrides ('
+            'vendor_id UUID PRIMARY KEY, '
+            'name_key TEXT NOT NULL UNIQUE, '
+            'policy JSONB NOT NULL, '
+            'approved_at TIMESTAMPTZ NOT NULL DEFAULT now())'
+        )
+
+
 @app.get('/ready')
 async def readiness(db=Depends(get_db)):
     try:
@@ -162,7 +178,18 @@ async def extract(payload: ExtractRequest,request: Request,db=Depends(optional_d
             result = await extract_pdf(pdf,payload.request_id,payload.pipeline,references=references)
     except ExtractionError as error:
         if db is not None:
+            if db.in_transaction():
+                await db.rollback()
             await finish_extraction(db,payload.request_id,lease,error=error)
+        raise
+    except Exception as error:
+        if db is not None:
+            if db.in_transaction():
+                await db.rollback()
+            await finish_extraction(
+                db,payload.request_id,lease,
+                error=ExtractionError('EXTRACTION_INTERNAL_ERROR',str(error)[:200],500),
+            )
         raise
     if os.getenv('UPLOAD_DIR'):
         from starlette.concurrency import run_in_threadpool
